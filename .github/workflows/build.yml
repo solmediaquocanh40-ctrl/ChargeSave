@@ -1,0 +1,60 @@
+name: Build ChargeGuard
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: rootful
+            theos: theos/theos
+            scheme: ""
+          - name: rootless
+            theos: theos/theos
+            scheme: rootless
+          - name: roothide
+            theos: roothide/theos
+            scheme: roothide
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Mở gói nguồn (nếu repo chứa file zip)
+        run: |
+          ls -la
+          ZIP=$(ls *.zip 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$ZIP" ]; then echo "Mở gói: $ZIP"; unzip -o "$ZIP"; ls -la; fi
+
+      - name: Cài công cụ
+        run: |
+          brew install ldid dpkg make
+          echo "$(brew --prefix make)/libexec/gnubin" >> $GITHUB_PATH
+
+      - name: Cài Theos (${{ matrix.theos }})
+        run: |
+          git clone --recursive --depth=1 https://github.com/${{ matrix.theos }}.git $HOME/theos
+
+          echo "THEOS=$HOME/theos" >> $GITHUB_ENV
+
+      - name: Tải SDK (có private framework)
+        run: |
+          git clone --depth=1 https://github.com/theos/sdks.git /tmp/sdks
+          rm -rf $THEOS/sdks && mkdir -p $THEOS/sdks
+          cp -R /tmp/sdks/*.sdk $THEOS/sdks/ || true
+          ls $THEOS/sdks
+
+      - name: Sửa quyền script cài đặt
+        run: chmod 755 layout/DEBIAN/postinst layout/DEBIAN/prerm
+
+      - name: Build
+        run: |
+          if [ -n "${{ matrix.scheme }}" ]; then export THEOS_PACKAGE_SCHEME=${{ matrix.scheme }}; fi
+          make package FINALPACKAGE=1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChargeGuard-0.3.0-${{ matrix.name }}
+          path: packages/*.deb
