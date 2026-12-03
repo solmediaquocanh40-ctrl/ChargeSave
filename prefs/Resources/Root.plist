@@ -887,7 +887,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>Hai cơ chế dùng chung công tắc này: (1) ĐÓNG BĂNG APP NỀN theo mức hồ sơ — app ở nền quá lâu bị treo tiến trình, hết tốn CPU/mạng/định vị, chạm icon là chạy tiếp ngay; (2) TIẾT KIỆM KHI TẮT MÀN HÌNH — khoá máy một lúc thì giảm tải thêm như các mục dưới. Danh sách trắng KHOÁ CỨNG trong code (Điện thoại, Tin nhắn, Zalo, Messenger, Báo thức, Tìm iPhone) không bao giờ bị đóng băng — thông báo và cuộc gọi của chúng đi qua đường push hệ thống nên vẫn tới ngay. App đang mở trước mặt không bao giờ bị ghìm.</string>
+			<string>Hai cơ chế dùng chung công tắc này: (1) ĐÓNG BĂNG APP NỀN — CHỈ ở mức hồ sơ Siêu: app ở nền quá 3 phút bị treo tiến trình, hết tốn CPU/mạng/định vị, chạm icon là chạy tiếp ngay (từ 0.3.3 mức Tiết kiệm KHÔNG đóng băng nữa — giới hạn nhẹ nhàng nằm ở Vùng bị giới hạn trong app: thoát app là dọn bộ nhớ đệm thuần, không đụng dữ liệu và file đã tải); (2) TIẾT KIỆM KHI TẮT MÀN HÌNH — khoá máy một lúc thì giảm tải thêm như các mục dưới. Danh sách trắng KHOÁ CỨNG trong code (Điện thoại, Tin nhắn, Zalo, Messenger, Báo thức, Tìm iPhone) không bao giờ bị đóng băng — thông báo và cuộc gọi của chúng đi qua đường push hệ thống nên vẫn tới ngay. App đang mở trước mặt không bao giờ bị ghìm.</string>
 			<key>label</key>
 			<string>Tiết kiệm pin</string>
 		</dict>
@@ -1089,7 +1089,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>Đóng băng app nền áp cả khi đang dùng máy: hồ sơ Cân bằng (Tiết kiệm) đóng băng sau 10 phút ở nền, hồ sơ Mạnh (Siêu) sau 3 phút và ngưỡng CPU thấp hơn. App đang phát nhạc/video nền, đang dẫn đường, đang tải dở hoặc đang trong cuộc gọi được miễn đóng băng cho tới khi xong việc. App mở từ 5 lần/ngày được máy tự học vào danh sách luôn được sống. Giảm CPU: app nền ngốn quá ngưỡng thì bị đóng băng sớm (khi bật cả hai) hoặc hạ ưu tiên.</string>
+			<string>Đóng băng app nền áp cả khi đang dùng máy nhưng CHỈ ở hồ sơ Mạnh (Siêu): app ở nền quá 3 phút bị đóng băng, kèm ngưỡng CPU thấp hơn. Từ 0.3.3 hồ sơ Cân bằng (Tiết kiệm) KHÔNG đóng băng app nào nữa — muốn giới hạn riêng từng app thì mở app ChargeGuard, đưa app vào Vùng bị giới hạn: thoát app là dọn bộ nhớ đệm thuần (không đóng băng, không đóng app, không đụng dữ liệu và file đã tải). App đang phát nhạc/video nền, đang dẫn đường, đang tải dở hoặc đang trong cuộc gọi được miễn đóng băng cho tới khi xong việc. App mở từ 5 lần/ngày được máy tự học vào danh sách luôn được sống. Giảm CPU: app nền ngốn quá ngưỡng thì bị đóng băng sớm ở mức Siêu (khi bật cả hai) hoặc hạ ưu tiên.</string>
 			<key>label</key>
 			<string>Giảm CPU và đóng băng app nền</string>
 		</dict>
@@ -1133,7 +1133,7 @@
 			<key>key</key>
 			<string>sFreeze</string>
 			<key>label</key>
-			<string>Đóng băng app nền (theo mức hồ sơ)</string>
+			<string>Đóng băng app nền (chỉ mức Siêu)</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -1337,7 +1337,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>Bản 0.2.3 nóng máy vì daemon kiểm tra mỗi 15 giây và ghi file liên tục. Bản 0.3.0: daemon gõ nhịp thích ứng (15/60/300 giây theo trạng thái), chỉ ghi file khi có thay đổi thật, và tự giảm tải khi pin nóng. Số lần daemon thức/ghi mỗi ngày hiện ở thẻ Trạng thái trên cùng để bạn đối chiếu. Tự siết đóng băng khi nóng (0.3.2): pin nóng tới ngưỡng tự siết thì thời gian chờ đóng băng app nền rút ngắn (Tiết kiệm còn 3 phút, Siêu còn 1 phút), máy nguội thì tự trả về bình thường.</string>
+			<string>Bản 0.2.3 nóng máy vì daemon kiểm tra mỗi 15 giây và ghi file liên tục. Bản 0.3.0: daemon gõ nhịp thích ứng (15/60/300 giây theo trạng thái), chỉ ghi file khi có thay đổi thật, và tự giảm tải khi pin nóng. Số lần daemon thức/ghi mỗi ngày hiện ở thẻ Trạng thái trên cùng để bạn đối chiếu. Tự siết đóng băng khi nóng: pin nóng tới ngưỡng tự siết thì thời gian chờ đóng băng của mức Siêu rút ngắn còn 1 phút (0.3.3: chỉ áp dụng cho Siêu vì Tiết kiệm không còn đóng băng), máy nguội thì tự trả về bình thường.</string>
 			<key>label</key>
 			<string>Tự bảo vệ — chống chính tweak làm nóng máy</string>
 		</dict>
@@ -1481,9 +1481,9 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>0.3.2: daemon phản ứng ngay khi đổi cài đặt (nghe tín hiệu đổi prefs thay vì chờ nhịp kiểm tra), trả lại 6 nền màu cũ trong app, thêm 6 tuỳ chọn mát và mượt hơn: tự siết đóng băng khi pin nóng, giảm sáng theo nhiệt, đêm mát (đóng băng phân tích ảnh khi sạc đêm), đóng hẳn từng app, tăng tốc hiệu ứng (thử nghiệm), giảm hiệu ứng kính mờ. 0.3.1: sửa lỗi mất icon app ngoài màn hình và mất mục Cài đặt (Info.plist của app nay đóng gói đúng vị trí, postinst tự chuẩn hoá quyền đọc). 0.3.0: daemon chống nóng (nhịp thích ứng, ghi khi thay đổi, tự giảm tải khi máy nóng), đóng băng app nền theo mức Tiết kiệm/Siêu mà vẫn giữ nguyên thông báo cuộc gọi và tin nhắn, miễn đóng băng theo hoạt động, tự học app hay dùng, 5 theme cho app. Các bản trước: giới hạn sạc, sạc xung, lưu kho pin, làm mát khi sạc, tiết kiệm khi tắt màn hình.</string>
+			<string>0.3.3: thêm Vùng bị giới hạn — app trong vùng không bị đóng băng, không bị đóng; mỗi khi rời khỏi app, ChargeGuard chỉ dọn bộ nhớ đệm thuần của nó (thư mục tmp và bộ nhớ đệm mạng/WebKit do hệ thống quản lý), cam kết không đụng dữ liệu và file đã tải; đóng băng app nền chỉ còn ở mức Siêu (mức Tiết kiệm không đóng băng nữa); gỡ trạng thái từng app 'đóng hẳn'. 0.3.2: daemon phản ứng ngay khi đổi cài đặt (nghe tín hiệu đổi prefs thay vì chờ nhịp kiểm tra), trả lại 6 nền màu cũ trong app, thêm 6 tuỳ chọn mát và mượt hơn: tự siết đóng băng khi pin nóng, giảm sáng theo nhiệt, đêm mát (đóng băng phân tích ảnh khi sạc đêm), đóng hẳn từng app, tăng tốc hiệu ứng (thử nghiệm), giảm hiệu ứng kính mờ. 0.3.1: sửa lỗi mất icon app ngoài màn hình và mất mục Cài đặt (Info.plist của app nay đóng gói đúng vị trí, postinst tự chuẩn hoá quyền đọc). 0.3.0: daemon chống nóng (nhịp thích ứng, ghi khi thay đổi, tự giảm tải khi máy nóng), đóng băng app nền theo mức Tiết kiệm/Siêu mà vẫn giữ nguyên thông báo cuộc gọi và tin nhắn, miễn đóng băng theo hoạt động, tự học app hay dùng, 5 theme cho app. Các bản trước: giới hạn sạc, sạc xung, lưu kho pin, làm mát khi sạc, tiết kiệm khi tắt màn hình.</string>
 			<key>label</key>
-			<string>ChargeGuard 0.3.2</string>
+			<string>ChargeGuard 0.3.3</string>
 		</dict>
 	</array>
 	<key>title</key>

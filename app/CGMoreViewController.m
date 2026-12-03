@@ -52,7 +52,7 @@ static NSArray *CGKnownKeys(void) {
              K_FLOOR, K_NOTIFY_FAIL,
              K_COOL_ON, K_COOL_TEMP, K_COOL_SLOW, K_COOL_APPS, K_COOL_LPM,
              K_COOL_DIM, K_COOL_DIMLV, K_COOL_AIR, K_COOL_NOTIFY,
-             K_FREEZE_PER_APP, K_GAME_APPS, K_LEARNED_APPS, @"gameText",
+             K_FREEZE_PER_APP, K_GAME_APPS, K_LEARNED_APPS, @"gameText", K_ZONE_APPS,
              K_SAVE_SCREENOFF_CPU, K_SAVE_BATT_GATE, K_SAVE_NIGHT_ON, K_SAVE_NIGHT_START, K_SAVE_NIGHT_END,
              K_SELF_GUARD, K_SELF_TEMP,
              K_HEAT_TIGHTEN, K_HEAT_TIGHTEN_TEMP, K_BRIGHT_HEAT, K_BRIGHT_HEAT_CAP,
@@ -70,12 +70,12 @@ static NSArray *CGKnownKeys(void) {
     return 3;
 }
 - (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)sec {
-    return @[@"Giao diện app", @"Đóng băng app nền", @"Dữ liệu", @"Hệ thống"][sec];
+    return @[@"Giao diện app", @"App nền & vùng giới hạn", @"Dữ liệu", @"Hệ thống"][sec];
 }
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)sec {
     if (sec == 0) return @"Theme chỉ đổi bảng màu nền và điểm nhấn, bố cục giữ nguyên. Đen OLED dùng nền đen tuyền — điểm ảnh OLED tắt hẳn nên theme này tự nó cũng đỡ hao pin. Chọn ảnh nền ở dưới sẽ quay về hệ nền cũ và bỏ qua theme.";
-    if (sec == 1) return @"Trạng thái từng app ghi vào khoá freezePerApp, tweak đọc cùng khoá đó. Danh sách trắng khoá cứng không có ở đây vì không chỉnh được ở bất kỳ đâu. Riêng trạng thái 'Đóng hẳn khi tới lượt' cũng đặt trong trang chỉnh từng app: app tới lượt sẽ bị đóng hẳn thay vì đóng băng, và mọi lớp miễn trừ (khoá cứng, ngoại lệ, đang phát nhạc/gọi/game) vẫn áp dụng trước như với đóng băng.";
-    if (sec == 3) return @"ChargeGuard 0.3.2 — daemon chống nóng, đóng băng app nền giữ nguyên thông báo, giới hạn sạc, sạc xung, lưu kho pin, làm mát khi sạc. Mọi cài đặt ở đây đồng bộ với trang ChargeGuard trong Cài đặt.";
+    if (sec == 1) return @"Từ 0.3.3, giới hạn từng app dùng Vùng bị giới hạn (khoá zoneApps): app trong vùng không bị đóng băng, không bị đóng — mỗi khi bạn rời khỏi app, ChargeGuard chỉ dọn tầng bộ nhớ đệm thuần của nó (thư mục tmp và bộ nhớ đệm mạng/WebKit do hệ thống quản lý), không đụng dữ liệu và file đã tải. Đóng băng app nền chỉ còn ở mức hồ sơ Siêu. Danh sách trắng khoá cứng không có ở đây vì không chỉnh được ở bất kỳ đâu.";
+    if (sec == 3) return @"ChargeGuard 0.3.3 — daemon chống nóng, đóng băng app nền giữ nguyên thông báo, giới hạn sạc, sạc xung, lưu kho pin, làm mát khi sạc. Mọi cài đặt ở đây đồng bộ với trang ChargeGuard trong Cài đặt.";
     return nil;
 }
 
@@ -151,7 +151,7 @@ static NSArray *CGKnownKeys(void) {
         cell.textLabel.textColor = [UIColor labelColor];
         cell.textLabel.text = @"Chỉnh riêng từng app";
         NSArray *learned = [p[K_LEARNED_APPS] isKindOfClass:[NSArray class]] ? p[K_LEARNED_APPS] : @[];
-        cell.detailTextLabel.text = [NSString stringWithFormat:@"Đặt từng app: đóng băng ngay / theo mức chung / không bao giờ / đóng hẳn. Máy đã học %lu app.", (unsigned long)learned.count];
+        cell.detailTextLabel.text = [NSString stringWithFormat:@"Đưa app vào Vùng bị giới hạn để dọn đệm khi thoát app; đóng băng chỉ còn ở mức Siêu. Máy đã học %lu app.", (unsigned long)learned.count];
         cell.detailTextLabel.numberOfLines = 2;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         cell.selectionStyle = UITableViewCellSelectionStyleDefault;
@@ -321,7 +321,7 @@ static NSArray *CGKnownKeys(void) {
     NSMutableDictionary *out = [NSMutableDictionary dictionary];
     for (NSString *k in CGKnownKeys()) if (cur[k]) out[k] = cur[k];
     out[@"_chargeguard"] = @"settings";
-    out[@"_version"] = @"0.3.2";
+    out[@"_version"] = @"0.3.3";
     NSData *data = [NSJSONSerialization dataWithJSONObject:out options:NSJSONWritingPrettyPrinted error:nil];
     NSString *path = @"/var/mobile/Documents/ChargeGuard-settings.json";
     if (![data writeToFile:path atomically:YES]) { CGShowAlert(self, @"Xuất cài đặt", @"Không ghi được file."); return; }
@@ -356,7 +356,7 @@ static NSArray *CGKnownKeys(void) {
     NSDictionary *p = CGPrefs();
     NSDateFormatter *mf = [NSDateFormatter new];
     mf.dateFormat = @"MM/yyyy";
-    NSMutableString *r = [NSMutableString stringWithFormat:@"BÁO CÁO PIN — %@\nChargeGuard 0.3.2\n\n", [mf stringFromDate:[NSDate date]]];
+    NSMutableString *r = [NSMutableString stringWithFormat:@"BÁO CÁO PIN — %@\nChargeGuard 0.3.3\n\n", [mf stringFromDate:[NSDate date]]];
     [r appendFormat:@"Sức khoẻ pin: %@%% • Chu kỳ hiện tại: %@\n", [s[S_HEALTH] intValue] > 0 ? s[S_HEALTH] : @"?", s[S_CYCLES] ?: @"?"];
     int base = CGI(p, K_STAT_CYCLES0, 0);
     if (base > 0) [r appendFormat:@"Chu kỳ đã thêm trong tháng: %d\n", [s[S_CYCLES] intValue] - base];

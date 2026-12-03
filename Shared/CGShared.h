@@ -27,6 +27,9 @@
 // sổ đếm số lần mở app trong ngày phục vụ "tự học app hay dùng" (tweak ghi).
 #define CG_FROZEN_PATH   @"/var/mobile/Documents/ChargeGuard/frozen.plist"
 #define CG_LEARN_PATH    @"/var/mobile/Documents/ChargeGuard-learn.plist"
+// 0.3.3: sổ thống kê dọn bộ nhớ đệm của Vùng bị giới hạn do tweak ghi, app đọc
+// để hiện "Hôm nay đã dọn đệm: X MB" (khoá: date / bytesToday / perApp).
+#define CG_CLEANSTATS_PATH @"/var/mobile/Documents/ChargeGuard/cleanstats.plist"
 
 // ---- Khóa cài đặt: giới hạn sạc ----
 #define K_ENABLED        @"enabled"          // BOOL, công tắc tổng
@@ -109,10 +112,12 @@
 #define K_COOL_NOTIFY    @"coolNotify"       // BOOL, thông báo khi làm mát bắt đầu/kết thúc
 
 // ---- Khóa cài đặt 0.3.0: đóng băng app nền + mượt mà + tự bảo vệ + theme ----
-// Hồ sơ (K_PROFILE) mang nghĩa mới từ 0.3.0: 2 Cân bằng = mức "Tiết kiệm"
-// (đóng băng sau 10 phút ở nền), 3 Mạnh = mức "Siêu" (sau 3 phút + ngưỡng
-// CPU thấp hơn). 0 Tuỳ chỉnh / 1 Nhẹ giữ nguyên hành vi cũ.
-#define K_FREEZE_PER_APP @"freezePerApp"    // NSDictionary bundleID -> 0 đóng băng ngay / 1 theo mức chung / 2 không bao giờ / 3 đóng hẳn khi tới lượt (0.3.2 thêm 3; mặc định 1)
+// Hồ sơ (K_PROFILE) mang nghĩa mới từ 0.3.0: 2 Cân bằng = mức "Tiết kiệm",
+// 3 Mạnh = mức "Siêu" (đóng băng sau 3 phút + ngưỡng CPU thấp hơn).
+// 0.3.3: ĐÓNG BĂNG CHỈ CÒN Ở MỨC SIÊU — mức Tiết kiệm không đóng băng app
+// nào nữa; giới hạn từng app chuyển sang Vùng bị giới hạn (K_ZONE_APPS) với
+// cơ chế dọn bộ nhớ đệm thuần khi thoát app, không đóng băng/không đóng app.
+#define K_FREEZE_PER_APP @"freezePerApp"    // NSDictionary bundleID -> trạng thái cũ (0.3.3: giao diện không còn sửa khoá này; tweak đọc tương thích: 2 = không bao giờ đóng băng, 0 và 3 hiểu như 1 theo mức chung — hành vi đóng hẳn của giá trị 3 đã gỡ)
 #define K_GAME_APPS      @"gameApps"        // NSArray bundle id game: game đang mở thì nới toàn bộ cơ chế siết
 #define K_LEARNED_APPS   @"learnedApps"     // NSArray bundle id do tweak tự học (mở >= 5 lần/ngày), luôn được sống
 #define K_SAVE_SCREENOFF_CPU @"saveScreenOffCPU" // BOOL, mặc định BẬT: khi tắt màn hình thì hạ ngưỡng CPU nền một nấc
@@ -129,7 +134,7 @@
 #define K_THEME_NIGHT_MODE  @"themeNightMode"  // int 0-4: theme tối dùng ban đêm, mặc định 2 (đen OLED)
 
 // ---- Khóa cài đặt 0.3.2: mát và mượt hơn ----
-#define K_HEAT_TIGHTEN   @"heatTighten"     // BOOL, mặc định BẬT: pin nóng thì rút ngắn thời gian chờ đóng băng nền (Tiết kiệm 3 phút, Siêu 1 phút)
+#define K_HEAT_TIGHTEN   @"heatTighten"     // BOOL, mặc định BẬT: pin nóng thì rút ngắn thời gian chờ đóng băng nền của mức Siêu (3 phút -> 1 phút; 0.3.3: chỉ áp dụng cho Siêu vì Tiết kiệm không còn đóng băng)
 #define K_HEAT_TIGHTEN_TEMP @"heatTightenTemp" // int °C 38-45, mặc định 40: ngưỡng nhiệt bắt đầu tự siết
 #define K_BRIGHT_HEAT    @"brightHeat"      // BOOL, mặc định TẮT: pin nóng tới ngưỡng selfTemp thì hạ trần độ sáng màn hình
 #define K_BRIGHT_HEAT_CAP @"brightHeatCap"  // int % 50-90, mặc định 70: trần độ sáng khi brightHeat đang áp dụng
@@ -137,6 +142,9 @@
 #define K_ANIM_SPEED     @"animSpeed"       // BOOL, mặc định TẮT (thử nghiệm): tăng tốc hiệu ứng trong SpringBoard
 #define K_ANIM_SPEED_VAL @"animSpeedVal"    // int 10-20 = hệ số 1.0x-2.0x, mặc định 14
 #define K_REDUCE_BLUR    @"reduceBlur"      // BOOL, mặc định TẮT: ở mức Tiết kiệm/Siêu thì bật Giảm trong suốt của hệ thống
+
+// ---- Khóa cài đặt 0.3.3: Vùng bị giới hạn (dọn bộ nhớ đệm thuần khi thoát app) ----
+#define K_ZONE_APPS      @"zoneApps"        // NSArray<NSString*> bundle id trong Vùng bị giới hạn: không đóng băng, không đóng app; mỗi khi rời khỏi app, tweak chỉ dọn tầng đệm thuần của app đó (tmp + cache mạng/WebKit của hệ thống) — không đụng dữ liệu và file đã tải
 
 // ---- Khóa thống kê (app ghi) ----
 #define K_STAT_CYCLES0   @"statCyclesBase"   // int chu kỳ tại lần mở app đầu tiên của tháng

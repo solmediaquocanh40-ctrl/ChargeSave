@@ -80,8 +80,29 @@ static NSString *CGProxyStr(id proxy, SEL sel) {
 }
 
 - (NSArray *)learnedApps { return CGPrefs()[K_LEARNED_APPS] ?: @[]; }
-- (NSDictionary *)perApp { return CGPrefs()[K_FREEZE_PER_APP] ?: @{}; }
 - (NSArray *)exceptApps { return CGPrefs()[K_EXCEPT] ?: @[]; }
+// 0.3.3: Vùng bị giới hạn thay cho bộ trạng thái từng app cũ. Khoá freezePerApp
+// vẫn nằm trong prefs để tweak đọc tương thích, nhưng trang này không sửa nữa.
+- (NSArray *)zoneApps { return CGPrefs()[K_ZONE_APPS] ?: @[]; }
+// App khoá cứng KHÔNG được đưa vào vùng giới hạn (thêm Lịch so với danh sách
+// hiện ở mục 0 — khớp danh sách khoá cứng đầy đủ phía tweak).
+- (NSArray *)zoneBlockedBids {
+    return @[@"com.apple.mobilephone", @"com.apple.MobileSMS", @"vn.com.vng.zingalo",
+             @"com.facebook.Messenger", @"com.apple.mobilecal", @"com.apple.mobiletimer",
+             @"com.apple.findmy"];
+}
+// Dòng thống kê dọn đệm hôm nay do tweak ghi ở cleanstats.plist (chỉ hiện khi
+// file là của hôm nay và đã dọn được > 0 byte).
+- (NSString *)cleanedTodayText {
+    NSDictionary *st = [NSDictionary dictionaryWithContentsOfFile:CG_CLEANSTATS_PATH];
+    if (![st isKindOfClass:[NSDictionary class]]) return nil;
+    NSDateFormatter *df = [NSDateFormatter new];
+    df.dateFormat = @"yyyy-MM-dd";
+    if (![st[@"date"] isEqualToString:[df stringFromDate:[NSDate date]]]) return nil;
+    double mb = [st[@"bytesToday"] unsignedLongLongValue] / 1048576.0;
+    if (mb <= 0) return nil;
+    return [NSString stringWithFormat:@"Hôm nay đã dọn đệm: %.1f MB", mb];
+}
 
 #pragma mark - Table
 
@@ -97,7 +118,10 @@ static NSString *CGProxyStr(id proxy, SEL sel) {
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)sec {
     if (sec == 0) return @"Các app này KHÔNG bao giờ bị đóng băng, khoá cứng ngay trong code của tweak — không tắt được ở bất kỳ đâu. Thông báo và cuộc gọi của chúng đi qua đường push hệ thống nên vẫn tới ngay.";
     if (sec == 1) return @"App mở từ 5 lần/ngày được máy tự thêm vào đây và luôn được sống. Vuốt sang trái để gỡ một app khỏi danh sách đã học (app sẽ quay về theo mức chung).";
-    return @"Chạm vào một app để đổi trạng thái: Theo mức chung (mặc định) → Đóng băng ngay khi rời màn hình → Không bao giờ → Đóng hẳn khi tới lượt (app bị đóng hoàn toàn thay vì đóng băng, mở lại sẽ nạp lại từ đầu) → quay vòng. App đang phát nhạc, dẫn đường, tải dở hoặc đang gọi vẫn được miễn mọi xử lý cho tới khi xong việc, bất kể trạng thái ở đây.";
+    NSString *foot = @"Chạm vào một app để đưa vào / gỡ khỏi Vùng bị giới hạn. App trong vùng giới hạn KHÔNG bị đóng băng và KHÔNG bị đóng: mỗi khi bạn rời khỏi app, ChargeGuard chỉ dọn tầng bộ nhớ đệm thuần của nó — nội dung thư mục tmp và bộ nhớ đệm mạng/WebKit do hệ thống quản lý — không đụng dữ liệu, không đụng file đã tải; tin nhắn, đăng nhập và mọi file trong app giữ nguyên. App khoá cứng (Điện thoại, Tin nhắn, Zalo, Messenger, Lịch, Đồng hồ, Tìm iPhone) không đưa vào vùng này được. App ở vùng thường chỉ bị đóng băng khi hồ sơ ở mức Siêu.";
+    NSString *today = [self cleanedTodayText];
+    if (today) foot = [foot stringByAppendingFormat:@"\n%@", today];
+    return foot;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
@@ -137,11 +161,10 @@ static NSString *CGProxyStr(id proxy, SEL sel) {
     NSString *bid = app[@"bid"];
     cell.textLabel.text = app[@"name"];
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-    int state = [self perApp][bid] ? [[self perApp][bid] intValue] : 1;
-    NSString *stateText = state == 0 ? @"Đóng băng ngay khi rời màn hình"
-                        : state == 2 ? @"Không bao giờ đóng băng"
-                        : state == 3 ? @"Đóng hẳn khi tới lượt" : @"Theo mức chung";
-    NSMutableString *sub = [NSMutableString stringWithString:stateText];
+    // 0.3.3: dòng phụ chỉ còn vùng của app (thường / giới hạn) + ghi chú miễn trừ.
+    BOOL inZone = [[self zoneApps] containsObject:bid];
+    NSMutableString *sub = [NSMutableString stringWithString:
+        inZone ? @"Vùng giới hạn — dọn đệm khi thoát" : @"Vùng thường"];
     if ([[self learnedApps] containsObject:bid]) [sub appendString:@" • đã học — luôn sống"];
     if ([[self exceptApps] containsObject:bid]) [sub appendString:@" • ngoại lệ trong Cài đặt — luôn sống"];
     cell.detailTextLabel.text = sub;
@@ -153,12 +176,27 @@ static NSString *CGProxyStr(id proxy, SEL sel) {
     if (ip.section != 2 || !self.listOK || !self.apps.count) return;
     NSDictionary *app = self.apps[ip.row];
     NSString *bid = app[@"bid"];
-    NSMutableDictionary *per = [[self perApp] mutableCopy];
-    int cur = per[bid] ? [per[bid] intValue] : 1;
-    int next = (cur + 1) % 4;   // 0.3.2: vòng 4 trạng thái, thêm "đóng hẳn" (3)
-    per[bid] = @(next);
-    CGSetPref(K_FREEZE_PER_APP, per);
+    // 0.3.3: app khoá cứng không được vào vùng giới hạn — giải thích rõ thay vì im lặng.
+    if ([[self zoneBlockedBids] containsObject:bid]) {
+        CGShowAlert(self, @"Không đưa vào vùng giới hạn được",
+            @"App này thuộc nhóm khoá cứng (liên lạc / hệ thống sống còn): nó phải luôn được sống để nhận cuộc gọi, tin nhắn và thông báo ngay lập tức, nên ChargeGuard không đưa nó vào Vùng bị giới hạn ở bất kỳ đâu.");
+        return;
+    }
+    NSMutableArray *zone = [[self zoneApps] mutableCopy];
+    BOOL nowIn;
+    if ([zone containsObject:bid]) { [zone removeObject:bid]; nowIn = NO; }
+    else { [zone addObject:bid]; nowIn = YES; }
+    CGSetPref(K_ZONE_APPS, zone);
     [tv reloadRowsAtIndexPaths:@[ip] withRowAnimation:UITableViewRowAnimationNone];
+    if (nowIn) {
+        // Xác nhận trực quan ngắn: hiện dấu tích ~1 giây rồi tự tắt.
+        UITableViewCell *cell = [tv cellForRowAtIndexPath:ip];
+        cell.accessoryType = UITableViewCellAccessoryCheckmark;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (ip.row < (NSInteger)self.apps.count)
+                [tv reloadRowsAtIndexPaths:@[ip] withRowAnimation:UITableViewRowAnimationNone];
+        });
+    }
 }
 
 - (BOOL)tableView:(UITableView *)tv canEditRowAtIndexPath:(NSIndexPath *)ip {

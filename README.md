@@ -1,6 +1,10 @@
-# ChargeGuard 0.3.2
+# ChargeGuard 0.3.3
 
 Giới hạn mức sạc pin, sạc thông minh và tiết kiệm pin khi tắt màn hình cho máy jailbreak iOS 14–18 (rootless là chính, vẫn build kèm rootful và roothide). Cài xong có **cả trang trong Cài đặt lẫn app ngoài màn hình chính** — hai nơi dùng chung một kho cài đặt, chỉnh ở đâu cũng ăn.
+
+## Có gì mới ở 0.3.3
+- **Vùng bị giới hạn — giới hạn app bằng dọn bộ nhớ đệm, không đóng băng:** trong app (tab Thêm → Chỉnh riêng từng app), chạm vào app để đưa vào / gỡ khỏi **Vùng bị giới hạn**. App trong vùng **không bị đóng băng, không bị đóng**; mỗi khi bạn rời khỏi app, ChargeGuard chờ 10 giây rồi chỉ dọn **tầng bộ nhớ đệm thuần** của app đó: nội dung thư mục tmp và các kho cache do hệ thống quản lý (NSURLCache + cache của framework WebKit). **Cam kết không đụng dữ liệu và file đã tải** — Documents, dữ liệu ứng dụng, file đã tải, tin nhắn và đăng nhập giữ nguyên (mọi thư mục con khác của Library/Caches cũng không bị đụng vì có app để lẫn file tải ở đó). App khoá cứng (Điện thoại, Tin nhắn, Zalo, Messenger, Lịch, Đồng hồ, Tìm iPhone) không đưa vào vùng này được. Trang danh sách app hiện luôn dòng "Hôm nay đã dọn đệm: X MB" để bạn kiểm chứng.
+- **Đóng băng thu hẹp còn mức Siêu:** từ 0.3.3 chỉ hồ sơ Siêu mới đóng băng app nền (sau 3 phút; tự siết khi nóng còn 1 phút). Mức Tiết kiệm không đóng băng app nào nữa. Trạng thái từng app "đóng hẳn" (đóng app thay vì đóng băng) đã gỡ; khoá trạng thái cũ vẫn được đọc tương thích (giá trị "không bao giờ" còn hiệu lực, các giá trị khác hiểu như theo mức chung).
 
 ## Có gì mới ở 0.3.2
 - **Daemon phản ứng ngay khi đổi cài đặt:** daemon nay nghe tín hiệu đổi prefs (app và trang Cài đặt phát mỗi lần ghi) và kiểm tra ngay lập tức — ghim sạc/giới hạn đổi xong ăn liền, không còn chờ nhịp 60/300 giây như 0.3.0/0.3.1. Nhịp thích ứng chống nóng giữ nguyên.
@@ -68,7 +72,7 @@ Giới hạn mức sạc pin, sạc thông minh và tiết kiệm pin khi tắt 
 - Đọc tên Wi-Fi và Lịch trong SpringBoard phụ thuộc quyền hệ thống cấp cho tiến trình hệ thống; không đọc được thì tính năng tương ứng nằm yên, có ghi trong log.
 
 ## Build
-Đẩy toàn bộ thư mục lên repo GitHub (giữ thư mục .github), nhớ đặt file workflow vào `.github/workflows/build.yml`. Tab Actions build 3 bản: ChargeGuard-0.3.2-rootful, -rootless, -roothide. **Mỗi lần build lại phải đẩy commit mới** — nút Re-run chỉ chạy lại workflow của commit cũ.
+Đẩy toàn bộ thư mục lên repo GitHub (giữ thư mục .github), nhớ đặt file workflow vào `.github/workflows/build.yml`. Tab Actions build 3 bản: ChargeGuard-0.3.3-rootful, -rootless, -roothide. **Mỗi lần build lại phải đẩy commit mới** — nút Re-run chỉ chạy lại workflow của commit cũ.
 
 ## Dùng
 Cài .deb bằng Sileo, respring. Vào Cài đặt > ChargeGuard hoặc mở app ChargeGuard ngoài màn hình.

@@ -1,10 +1,15 @@
-// ChargeGuard 0.3.2 - tweak trong SpringBoard: tiết kiệm pin khi tắt màn hình,
+// ChargeGuard 0.3.3 - tweak trong SpringBoard: tiết kiệm pin khi tắt màn hình,
 // thông báo của daemon, hồ sơ sạc theo Wi-Fi, sạc đầy theo Lịch, ghi nhận mất điện,
 // báo động rút sạc, và các biện pháp làm mát phía hệ thống khi sạc nóng.
 // 0.3.0: thêm engine ĐÓNG BĂNG APP NỀN theo mức hồ sơ (Tiết kiệm 10 phút / Siêu
 // 3 phút) với danh sách trắng khoá cứng trong code, miễn đóng băng theo hoạt động,
 // tự học app hay dùng, nới khi chơi game; vòng kiểm tra định kỳ giãn 120 giây và
 // chỉ chạy khi có tính năng bật (bản cũ 30 giây vô điều kiện — một nguồn nóng máy).
+// 0.3.3: đóng băng CHỈ còn ở mức Siêu; giới hạn từng app chuyển sang VÙNG BỊ
+// GIỚI HẠN — app trong vùng không bị đóng băng/không bị đóng, mỗi khi rời khỏi
+// app thì tweak chỉ dọn tầng đệm thuần của nó (tmp + cache mạng/WebKit do hệ
+// thống quản lý), không đụng dữ liệu và file đã tải. Trạng thái từng app
+// "đóng hẳn" (SIGTERM) đã gỡ hẳn.
 // (Chỉnh kích thước icon đã gỡ khỏi ChargeGuard từ 0.2.1 để làm tweak riêng.)
 // Wi-Fi và push notification KHÔNG bị đụng tới. Chữ trong app KHÔNG bị đụng tới:
 // phần tiết kiệm chỉ giảm CPU/đóng băng tiến trình nền, không chạm vào hiển thị.
@@ -726,7 +731,170 @@ static int CGEffectiveProfile(NSDictionary *p) {
     return prof;
 }
 
+// ---------- 0.3.3: Vùng bị giới hạn — dọn bộ nhớ đệm thuần khi thoát app ----------
+// App trong vùng KHÔNG bị đóng băng, KHÔNG bị đóng. Mỗi khi người dùng rời
+// khỏi app (app khác ra trước mặt, về màn hình chính, khoá máy), tweak hẹn
+// 10 giây sau sẽ dọn đúng TẦNG ĐỆM THUẦN của app đó: nội dung thư mục tmp và
+// các kho cache do HỆ THỐNG quản lý (NSURLCache + 3 thư mục WebKit framework
+// đích danh). TUYỆT ĐỐI không đụng Documents, Library/Application Support,
+// Library/Preferences, Library/WebKit và mọi thư mục con khác của
+// Library/Caches — có app để lẫn file đã tải ở đó, người dùng cấm đụng.
+// Mọi đường xoá đều kiểm tra tiền tố container trước khi xoá, không đoán bừa.
+static NSMutableDictionary<NSString *, NSNumber *> *gZoneGen = nil;        // bid -> thế hệ lịch dọn (tăng = huỷ lịch cũ)
+static NSMutableDictionary<NSString *, NSNumber *> *gZoneLastClean = nil;  // bid -> mốc lần dọn gần nhất (chặn 1 lần/5 phút)
+static NSMutableDictionary<NSString *, NSString *> *gZoneContainers = nil; // bid -> đường container đã dò được
+static NSString *gZoneFrontBid = nil;                                      // app trước mặt gần nhất engine thấy
+
+static dispatch_queue_t CGZoneQueue(void) {
+    static dispatch_queue_t q = NULL;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ q = dispatch_queue_create("com.chargeguard.zoneclean", DISPATCH_QUEUE_SERIAL); });
+    return q;
+}
+
+// Dò đường container dữ liệu của app: ưu tiên LSApplicationProxy (API riêng,
+// mọi lời gọi đều có guard respondsToSelector); không được thì quét thư mục
+// Containers khớp MCMMetadataIdentifier trong file metadata của hệ thống.
+// Dò được thì nhớ lại trong RAM. Không thấy thì trả nil — nơi gọi bỏ qua và
+// ghi log, TUYỆT ĐỐI không đoán đường dẫn.
+static NSString *CGZoneContainerForBid(NSString *bid) {
+    if (!gZoneContainers) gZoneContainers = [NSMutableDictionary dictionary];
+    if (gZoneContainers[bid]) return gZoneContainers[bid];
+    NSString *found = nil;
+    Class pc = objc_getClass("LSApplicationProxy");
+    SEL mkSel = NSSelectorFromString(@"applicationProxyForIdentifier:");
+    if (pc && [pc respondsToSelector:mkSel]) {
+        id proxy = ((id (*)(id, SEL, id))objc_msgSend)(pc, mkSel, bid);
+        SEL urlSel = NSSelectorFromString(@"dataContainerURL");
+        if (proxy && [proxy respondsToSelector:urlSel]) {
+            NSURL *u = ((NSURL * (*)(id, SEL))objc_msgSend)(proxy, urlSel);
+            if ([u isKindOfClass:[NSURL class]] && u.path.length) found = u.path;
+        }
+    }
+    if (!found) {
+        NSString *base = @"/var/mobile/Containers/Data/Application";
+        NSFileManager *fm = [NSFileManager defaultManager];
+        for (NSString *entry in [fm contentsOfDirectoryAtPath:base error:nil]) {
+            NSString *dir = [base stringByAppendingPathComponent:entry];
+            NSDictionary *meta = [NSDictionary dictionaryWithContentsOfFile:
+                [dir stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"]];
+            if ([meta[@"MCMMetadataIdentifier"] isEqualToString:bid]) { found = dir; break; }
+        }
+    }
+    if (found) gZoneContainers[bid] = found;
+    return found;
+}
+
+static unsigned long long CGZoneSizeOfPath(NSFileManager *fm, NSString *path) {
+    NSDictionary *attr = [fm attributesOfItemAtPath:path error:nil];
+    if (!attr) return 0;
+    if (![attr.fileType isEqualToString:NSFileTypeDirectory]) return attr.fileSize;
+    unsigned long long total = 0;
+    NSDirectoryEnumerator *en = [fm enumeratorAtPath:path];
+    NSString *rel;
+    while ((rel = [en nextObject])) {
+        NSDictionary *a = [fm attributesOfItemAtPath:[path stringByAppendingPathComponent:rel] error:nil];
+        if (a && ![a.fileType isEqualToString:NSFileTypeDirectory]) total += a.fileSize;
+    }
+    return total;
+}
+
+// Xoá một file hoặc cả cây thư mục, trả số byte giải phóng được. Đường xoá
+// PHẢI nằm trong container (kiểm tra tiền tố sau khi chuẩn hoá) mới xoá.
+static unsigned long long CGZoneDeletePath(NSFileManager *fm, NSString *path, NSString *container) {
+    NSString *std = [path stringByStandardizingPath];
+    NSString *prefix = [[container stringByStandardizingPath] stringByAppendingString:@"/"];
+    if (![std hasPrefix:prefix]) return 0;
+    if (![fm fileExistsAtPath:std]) return 0;
+    unsigned long long size = CGZoneSizeOfPath(fm, std);
+    return [fm removeItemAtPath:std error:nil] ? size : 0;
+}
+
+static void CGZoneRecordClean(NSString *bid, unsigned long long bytes) {
+    NSDateFormatter *df = [NSDateFormatter new];
+    df.dateFormat = @"yyyy-MM-dd";
+    NSString *today = [df stringFromDate:[NSDate date]];
+    NSMutableDictionary *st = [[NSDictionary dictionaryWithContentsOfFile:CG_CLEANSTATS_PATH] mutableCopy];
+    if (!st || ![st[@"date"] isEqualToString:today])
+        st = [@{@"date": today, @"bytesToday": @0, @"perApp": @{}} mutableCopy];
+    st[@"bytesToday"] = @([st[@"bytesToday"] unsignedLongLongValue] + bytes);
+    NSMutableDictionary *per = [st[@"perApp"] mutableCopy] ?: [NSMutableDictionary dictionary];
+    per[bid] = @([per[bid] unsignedLongLongValue] + bytes);
+    st[@"perApp"] = per;
+    [[NSFileManager defaultManager] createDirectoryAtPath:[CG_CLEANSTATS_PATH stringByDeletingLastPathComponent]
+                              withIntermediateDirectories:YES attributes:nil error:nil];
+    [st writeToFile:CG_CLEANSTATS_PATH atomically:YES];
+    chmod([CG_CLEANSTATS_PATH fileSystemRepresentation], 0666);
+}
+
+// Chạy trên hàng đợi riêng (không chặn luồng chính của SpringBoard).
+static void CGZoneDoClean(NSString *bid) {
+    if ([bid isEqualToString:@"com.chargeguard.app"]) return;
+    if (CGHardWhitelisted(bid)) return;   // phòng thủ: giao diện app đã chặn sẵn
+    NSString *container = CGZoneContainerForBid(bid);
+    if (!container) { CGLog(@"dọn đệm: không tìm thấy container của %@", bid); return; }
+    NSFileManager *fm = [NSFileManager defaultManager];
+    unsigned long long freed = 0;
+    // (1) tmp: xoá toàn bộ nội dung, giữ lại chính thư mục tmp.
+    NSString *tmpDir = [container stringByAppendingPathComponent:@"tmp"];
+    for (NSString *child in [fm contentsOfDirectoryAtPath:tmpDir error:nil])
+        freed += CGZoneDeletePath(fm, [tmpDir stringByAppendingPathComponent:child], container);
+    NSString *caches = [[container stringByAppendingPathComponent:@"Library"] stringByAppendingPathComponent:@"Caches"];
+    // (2) kho NSURLCache theo bundle id: 3 file Cache.db + thư mục fsCachedData.
+    NSString *own = [caches stringByAppendingPathComponent:bid];
+    for (NSString *f in @[@"Cache.db", @"Cache.db-shm", @"Cache.db-wal"])
+        freed += CGZoneDeletePath(fm, [own stringByAppendingPathComponent:f], container);
+    freed += CGZoneDeletePath(fm, [own stringByAppendingPathComponent:@"fsCachedData"], container);
+    // (3) kho NSURLCache kiểu cũ nằm thẳng trong Library/Caches.
+    for (NSString *f in @[@"Cache.db", @"Cache.db-shm", @"Cache.db-wal"])
+        freed += CGZoneDeletePath(fm, [caches stringByAppendingPathComponent:f], container);
+    freed += CGZoneDeletePath(fm, [caches stringByAppendingPathComponent:@"fsCachedData"], container);
+    // (4) cache của framework WebKit — CHỈ 3 tên đích danh này.
+    for (NSString *f in @[@"com.apple.WebKit.Networking", @"com.apple.WebKit.WebContent", @"com.apple.WebKit.GPU"])
+        freed += CGZoneDeletePath(fm, [caches stringByAppendingPathComponent:f], container);
+    if (freed > 0) CGZoneRecordClean(bid, freed);
+    CGLog(@"dọn đệm %@: giải phóng %.1f MB", bid, freed / 1048576.0);
+}
+
+static void CGZoneScheduleClean(NSString *bid) {
+    if (!bid.length) return;
+    if (!gZoneGen) gZoneGen = [NSMutableDictionary dictionary];
+    if (!gZoneLastClean) gZoneLastClean = [NSMutableDictionary dictionary];
+    double now = [[NSDate date] timeIntervalSince1970];
+    if (now - [gZoneLastClean[bid] doubleValue] < 300) return;   // tối đa 1 lần dọn / 5 phút / app
+    int gen = [gZoneGen[bid] intValue] + 1;
+    gZoneGen[bid] = @(gen);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(10 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if ([gZoneGen[bid] intValue] != gen) return;             // lịch đã bị huỷ hoặc thay
+        if ([CGFrontmostBid() isEqualToString:bid]) return;      // app đã quay lại trước mặt
+        if (CGCallActiveNow()) return;                           // đang có cuộc gọi: bỏ qua lặng lẽ
+        CGRefreshMediaPlaying();
+        if (gMediaPlaying) return;                               // đang phát nhạc/video: bỏ qua lặng lẽ
+        double t = [[NSDate date] timeIntervalSince1970];
+        if (t - [gZoneLastClean[bid] doubleValue] < 300) return;
+        gZoneLastClean[bid] = @(t);
+        dispatch_async(CGZoneQueue(), ^{ CGZoneDoClean(bid); });
+    });
+}
+
+// Theo dõi app trước mặt bằng cùng nguồn dữ liệu của engine đóng băng
+// (CGFrontmostBid, nhịp 30 giây của vòng đóng băng). App rời trước mặt thì
+// hẹn dọn đệm nếu nó thuộc vùng giới hạn; app quay lại thì huỷ lịch của nó.
+static void CGZoneTrackFront(void) {
+    NSString *front = CGFrontmostBid();
+    BOOL same = (!front && !gZoneFrontBid) || (front && gZoneFrontBid && [front isEqualToString:gZoneFrontBid]);
+    if (same) return;
+    NSString *left = gZoneFrontBid;
+    if (front && gZoneGen[front]) gZoneGen[front] = @([gZoneGen[front] intValue] + 1);
+    gZoneFrontBid = [front copy];
+    if (!left.length) return;
+    NSDictionary *p = Prefs();
+    NSArray *zone = [p[K_ZONE_APPS] isKindOfClass:[NSArray class]] ? p[K_ZONE_APPS] : @[];
+    if ([zone containsObject:left]) CGZoneScheduleClean(left);
+}
+
 static void CGFreezeCheck(void) {
+    CGZoneTrackFront();   // 0.3.3: dọn đệm vùng giới hạn chạy độc lập với engine đóng băng
     if (gEngineDead) return;
     NSDictionary *p = Prefs();
     if (!PB(p, K_SAVE_ON, NO) || !PB(p, K_S_FREEZE, NO)) { UnfreezeEngineApps(@"đã tắt tiết kiệm/đóng băng"); return; }
@@ -742,10 +910,20 @@ static void CGFreezeCheck(void) {
     }
 
     int prof = CGEffectiveProfile(p);
+    // 0.3.3: ĐÓNG BĂNG CHỈ CÒN Ở MỨC SIÊU (theo quyết định của người dùng —
+    // đóng băng lâu dễ làm app bị hệ thống giết giữa chừng rồi mở lại như bị
+    // văng; giới hạn nhẹ nhàng chuyển sang Vùng bị giới hạn dọn đệm). Mức
+    // dưới Siêu: thả hết app engine đang giữ, xoá mốc nền rồi nằm yên.
+    if (prof < 3) {
+        UnfreezeEngineApps(@"mức hiện tại không đóng băng (chỉ Siêu mới đóng băng)");
+        [gBgSince removeAllObjects];
+        return;
+    }
     // 0.3.2: tự siết khi máy nóng — nhiệt lấy từ file trạng thái của daemon
-    // (S_TEMP = tempC). Nóng tới ngưỡng thì rút ngắn chờ đóng băng: Tiết kiệm
-    // 3 phút, Siêu 1 phút; nguội thì tự trả về bình thường. Chỉ ghi log khi
-    // trạng thái siết thay đổi, không spam mỗi vòng kiểm tra.
+    // (S_TEMP = tempC). Nóng tới ngưỡng thì rút ngắn chờ đóng băng của Siêu
+    // còn 1 phút; nguội thì tự trả về bình thường. Chỉ ghi log khi trạng
+    // thái siết thay đổi, không spam mỗi vòng kiểm tra. (0.3.3: chỉ còn áp
+    // dụng cho Siêu vì Tiết kiệm không đóng băng nữa.)
     double cgTemp = [Status()[S_TEMP] doubleValue];
     int tightenTemp = p[K_HEAT_TIGHTEN_TEMP] ? [p[K_HEAT_TIGHTEN_TEMP] intValue] : 40;
     if (tightenTemp < 38) tightenTemp = 38;
@@ -754,14 +932,15 @@ static void CGFreezeCheck(void) {
     if (wantTighten != gHeatTightened) {
         gHeatTightened = wantTighten;
         if (wantTighten)
-            CGLog(@"tự siết khi nóng: BẬT (pin %.1f°C, ngưỡng %d°C) — rút ngắn chờ đóng băng (Tiết kiệm 3 phút, Siêu 1 phút)", cgTemp, tightenTemp);
+            CGLog(@"tự siết khi nóng: BẬT (pin %.1f°C, ngưỡng %d°C) — rút ngắn chờ đóng băng (Siêu còn 1 phút)", cgTemp, tightenTemp);
         else
             CGLog(@"tự siết khi nóng: TẮT (pin %.1f°C) — thời gian chờ đóng băng về bình thường", cgTemp);
     }
-    int delayMin = prof >= 3 ? 3 : 10;             // Siêu 3 phút, Tiết kiệm 10 phút
-    if (gHeatTightened && prof >= 2) delayMin = prof >= 3 ? 1 : 3;
+    int delayMin = 3;                              // 0.3.3: chỉ còn Siêu đóng băng, chờ 3 phút ở nền
+    if (gHeatTightened) delayMin = 1;              // tự siết khi nóng: Siêu còn 1 phút
     NSArray *except = [p[K_EXCEPT] isKindOfClass:[NSArray class]] ? p[K_EXCEPT] : @[];
     NSArray *learned = [p[K_LEARNED_APPS] isKindOfClass:[NSArray class]] ? p[K_LEARNED_APPS] : @[];
+    NSArray *zone = [p[K_ZONE_APPS] isKindOfClass:[NSArray class]] ? p[K_ZONE_APPS] : @[];
     NSDictionary *perApp = [p[K_FREEZE_PER_APP] isKindOfClass:[NSDictionary class]] ? p[K_FREEZE_PER_APP] : @{};
     double now = [[NSDate date] timeIntervalSince1970];
     NSArray *apps = RunningApps();
@@ -774,6 +953,7 @@ static void CGFreezeCheck(void) {
         [seen addObject:bid];
         int pid = [app respondsToSelector:@selector(pid)] ? [app pid] : 0;
         BOOL never = CGHardWhitelisted(bid) || [except containsObject:bid] || [learned containsObject:bid]
+                     || [zone containsObject:bid]   // 0.3.3: app vùng giới hạn không bao giờ bị đóng băng
                      || (perApp[bid] && [perApp[bid] intValue] == 2);
         if (never) {
             if (gFrozenApps[bid]) CGUnfreezeApp(bid, @"nằm trong danh sách luôn được sống");
@@ -796,18 +976,12 @@ static void CGFreezeCheck(void) {
             } else continue;
         }
         if (!gBgSince[bid]) { gBgSince[bid] = @(now); continue; }
-        int myDelay = (perApp[bid] && [perApp[bid] intValue] == 0) ? 0 : delayMin;
+        // 0.3.3: khoá freezePerApp cũ chỉ còn đọc tương thích — giá trị 2 đã
+        // xử lý ở chuỗi miễn trừ ở trên; 0 và 3 hiểu như 1 (theo mức chung).
+        // Hành vi đóng hẳn (SIGTERM) của giá trị 3 đã GỠ hẳn ở 0.3.3.
+        int myDelay = delayMin;
         if (now - [gBgSince[bid] doubleValue] >= myDelay * 60.0) {
-            if (perApp[bid] && [perApp[bid] intValue] == 3) {
-                // 0.3.2: trạng thái từng app "đóng hẳn" — app chỉ tới được đây
-                // sau khi đã qua mọi lớp miễn trừ ở trên (khoá cứng, ngoại lệ,
-                // đã học, app hệ thống, đang phát nhạc/gọi/game), đúng như
-                // đường đóng băng. Đóng hẳn bằng SIGTERM, không ghi vào danh
-                // sách đóng băng.
-                if (kill(pid, SIGTERM) == 0)
-                    CGLog(@"đóng hẳn %@ (%d) — tuỳ chọn từng app 'đóng hẳn khi tới lượt'", bid, pid);
-                [gBgSince removeObjectForKey:bid];
-            } else if (kill(pid, SIGSTOP) == 0) {
+            if (kill(pid, SIGSTOP) == 0) {
                 gFrozenApps[bid] = @{@"pid": @(pid), @"since": @(now)};
                 CGLog(@"đóng băng nền %@ (%d) — ở nền %d phút, hồ sơ %d", bid, pid, myDelay, prof);
                 CGWriteFrozenFile();
@@ -1057,6 +1231,9 @@ static NSTimeInterval CGAnimDuration(NSTimeInterval d) {
         RecoverFromCrash();
         gBgSince = [NSMutableDictionary dictionary];
         gFrozenApps = [NSMutableDictionary dictionary];
+        gZoneGen = [NSMutableDictionary dictionary];
+        gZoneLastClean = [NSMutableDictionary dictionary];
+        gZoneContainers = [NSMutableDictionary dictionary];
 
         int tok1, tok2;
         notify_register_dispatch("com.apple.springboard.hasBlankedScreen", &tok1, dispatch_get_main_queue(), ^(int t) {
