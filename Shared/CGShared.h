@@ -112,7 +112,7 @@
 // Hồ sơ (K_PROFILE) mang nghĩa mới từ 0.3.0: 2 Cân bằng = mức "Tiết kiệm"
 // (đóng băng sau 10 phút ở nền), 3 Mạnh = mức "Siêu" (sau 3 phút + ngưỡng
 // CPU thấp hơn). 0 Tuỳ chỉnh / 1 Nhẹ giữ nguyên hành vi cũ.
-#define K_FREEZE_PER_APP @"freezePerApp"    // NSDictionary bundleID -> 0 đóng băng ngay / 1 theo mức chung / 2 không bao giờ (mặc định 1)
+#define K_FREEZE_PER_APP @"freezePerApp"    // NSDictionary bundleID -> 0 đóng băng ngay / 1 theo mức chung / 2 không bao giờ / 3 đóng hẳn khi tới lượt (0.3.2 thêm 3; mặc định 1)
 #define K_GAME_APPS      @"gameApps"        // NSArray bundle id game: game đang mở thì nới toàn bộ cơ chế siết
 #define K_LEARNED_APPS   @"learnedApps"     // NSArray bundle id do tweak tự học (mở >= 5 lần/ngày), luôn được sống
 #define K_SAVE_SCREENOFF_CPU @"saveScreenOffCPU" // BOOL, mặc định BẬT: khi tắt màn hình thì hạ ngưỡng CPU nền một nấc
@@ -127,6 +127,16 @@
 #define K_THEME_NIGHT_START @"themeNightStart" // int 0-23, mặc định 22
 #define K_THEME_NIGHT_END   @"themeNightEnd"   // int 0-23, mặc định 6
 #define K_THEME_NIGHT_MODE  @"themeNightMode"  // int 0-4: theme tối dùng ban đêm, mặc định 2 (đen OLED)
+
+// ---- Khóa cài đặt 0.3.2: mát và mượt hơn ----
+#define K_HEAT_TIGHTEN   @"heatTighten"     // BOOL, mặc định BẬT: pin nóng thì rút ngắn thời gian chờ đóng băng nền (Tiết kiệm 3 phút, Siêu 1 phút)
+#define K_HEAT_TIGHTEN_TEMP @"heatTightenTemp" // int °C 38-45, mặc định 40: ngưỡng nhiệt bắt đầu tự siết
+#define K_BRIGHT_HEAT    @"brightHeat"      // BOOL, mặc định TẮT: pin nóng tới ngưỡng selfTemp thì hạ trần độ sáng màn hình
+#define K_BRIGHT_HEAT_CAP @"brightHeatCap"  // int % 50-90, mặc định 70: trần độ sáng khi brightHeat đang áp dụng
+#define K_NIGHT_COOL     @"nightCool"       // BOOL, mặc định TẮT: sạc lâu trong khung giờ đêm thì đóng băng mediaanalysisd (daemon lo)
+#define K_ANIM_SPEED     @"animSpeed"       // BOOL, mặc định TẮT (thử nghiệm): tăng tốc hiệu ứng trong SpringBoard
+#define K_ANIM_SPEED_VAL @"animSpeedVal"    // int 10-20 = hệ số 1.0x-2.0x, mặc định 14
+#define K_REDUCE_BLUR    @"reduceBlur"      // BOOL, mặc định TẮT: ở mức Tiết kiệm/Siêu thì bật Giảm trong suốt của hệ thống
 
 // ---- Khóa thống kê (app ghi) ----
 #define K_STAT_CYCLES0   @"statCyclesBase"   // int chu kỳ tại lần mở app đầu tiên của tháng

@@ -1,4 +1,4 @@
-// ChargeGuard 0.3.1 - tweak trong SpringBoard: tiết kiệm pin khi tắt màn hình,
+// ChargeGuard 0.3.2 - tweak trong SpringBoard: tiết kiệm pin khi tắt màn hình,
 // thông báo của daemon, hồ sơ sạc theo Wi-Fi, sạc đầy theo Lịch, ghi nhận mất điện,
 // báo động rút sạc, và các biện pháp làm mát phía hệ thống khi sạc nóng.
 // 0.3.0: thêm engine ĐÓNG BĂNG APP NỀN theo mức hồ sơ (Tiết kiệm 10 phút / Siêu
@@ -114,6 +114,16 @@ static BOOL gCoolDidLPM = NO;
 static BOOL gCoolDidAirplane = NO;
 static float gCoolPrevBright = -1;
 static NSMutableArray<NSNumber *> *gCoolThrottled = nil;
+
+// 0.3.2: trạng thái các tuỳ chọn "mát và mượt hơn"
+static BOOL gHeatTightened = NO;    // đang tự siết thời gian chờ đóng băng vì pin nóng
+static BOOL gBrightHeatActive = NO; // đang hạ trần độ sáng vì pin nóng (brightHeat)
+static float gBrightHeatPrev = -1;  // độ sáng trước khi brightHeat hạ trần
+static double gAnimFactor = 1.0;    // hệ số tốc độ hiệu ứng đã nạp (1.0 = tắt/nguyên bản)
+static BOOL gBlurApplied = NO;      // ChargeGuard đang giữ Giảm trong suốt = BẬT
+static BOOL gBlurOrig = NO;         // giá trị Giảm trong suốt gốc của người dùng
+static BOOL gBlurHaveOrig = NO;     // đã ghi lại giá trị gốc hay chưa
+static BOOL gBlurSymLogged = NO;    // đã log việc thiếu API Giảm trong suốt hay chưa
 
 static void CGLog(NSString *fmt, ...) {
     NSDictionary *p = [NSDictionary dictionaryWithContentsOfFile:CG_PREFS_PATH];
@@ -732,7 +742,24 @@ static void CGFreezeCheck(void) {
     }
 
     int prof = CGEffectiveProfile(p);
+    // 0.3.2: tự siết khi máy nóng — nhiệt lấy từ file trạng thái của daemon
+    // (S_TEMP = tempC). Nóng tới ngưỡng thì rút ngắn chờ đóng băng: Tiết kiệm
+    // 3 phút, Siêu 1 phút; nguội thì tự trả về bình thường. Chỉ ghi log khi
+    // trạng thái siết thay đổi, không spam mỗi vòng kiểm tra.
+    double cgTemp = [Status()[S_TEMP] doubleValue];
+    int tightenTemp = p[K_HEAT_TIGHTEN_TEMP] ? [p[K_HEAT_TIGHTEN_TEMP] intValue] : 40;
+    if (tightenTemp < 38) tightenTemp = 38;
+    if (tightenTemp > 45) tightenTemp = 45;
+    BOOL wantTighten = PB(p, K_HEAT_TIGHTEN, YES) && cgTemp >= tightenTemp;
+    if (wantTighten != gHeatTightened) {
+        gHeatTightened = wantTighten;
+        if (wantTighten)
+            CGLog(@"tự siết khi nóng: BẬT (pin %.1f°C, ngưỡng %d°C) — rút ngắn chờ đóng băng (Tiết kiệm 3 phút, Siêu 1 phút)", cgTemp, tightenTemp);
+        else
+            CGLog(@"tự siết khi nóng: TẮT (pin %.1f°C) — thời gian chờ đóng băng về bình thường", cgTemp);
+    }
     int delayMin = prof >= 3 ? 3 : 10;             // Siêu 3 phút, Tiết kiệm 10 phút
+    if (gHeatTightened && prof >= 2) delayMin = prof >= 3 ? 1 : 3;
     NSArray *except = [p[K_EXCEPT] isKindOfClass:[NSArray class]] ? p[K_EXCEPT] : @[];
     NSArray *learned = [p[K_LEARNED_APPS] isKindOfClass:[NSArray class]] ? p[K_LEARNED_APPS] : @[];
     NSDictionary *perApp = [p[K_FREEZE_PER_APP] isKindOfClass:[NSDictionary class]] ? p[K_FREEZE_PER_APP] : @{};
@@ -771,7 +798,16 @@ static void CGFreezeCheck(void) {
         if (!gBgSince[bid]) { gBgSince[bid] = @(now); continue; }
         int myDelay = (perApp[bid] && [perApp[bid] intValue] == 0) ? 0 : delayMin;
         if (now - [gBgSince[bid] doubleValue] >= myDelay * 60.0) {
-            if (kill(pid, SIGSTOP) == 0) {
+            if (perApp[bid] && [perApp[bid] intValue] == 3) {
+                // 0.3.2: trạng thái từng app "đóng hẳn" — app chỉ tới được đây
+                // sau khi đã qua mọi lớp miễn trừ ở trên (khoá cứng, ngoại lệ,
+                // đã học, app hệ thống, đang phát nhạc/gọi/game), đúng như
+                // đường đóng băng. Đóng hẳn bằng SIGTERM, không ghi vào danh
+                // sách đóng băng.
+                if (kill(pid, SIGTERM) == 0)
+                    CGLog(@"đóng hẳn %@ (%d) — tuỳ chọn từng app 'đóng hẳn khi tới lượt'", bid, pid);
+                [gBgSince removeObjectForKey:bid];
+            } else if (kill(pid, SIGSTOP) == 0) {
                 gFrozenApps[bid] = @{@"pid": @(pid), @"since": @(now)};
                 CGLog(@"đóng băng nền %@ (%d) — ở nền %d phút, hồ sơ %d", bid, pid, myDelay, prof);
                 CGWriteFrozenFile();
@@ -791,6 +827,101 @@ static void CGFreezeCheck(void) {
     if (dirty) CGWriteFrozenFile();
 }
 
+// ---------- 0.3.2: Giảm sáng theo nhiệt ----------
+// Pin nóng tới ngưỡng tự bảo vệ của daemon (selfTemp) thì hạ trần độ sáng
+// màn hình xuống mức người dùng đặt; pin nguội dưới ngưỡng 2°C, hoặc tắt
+// tuỳ chọn, thì trả lại đúng độ sáng trước đó. Dùng chung đường
+// BKSDisplayBrightness với tính năng làm mát khi sạc: nếu làm mát đang giữ
+// độ sáng (gCoolPrevBright >= 0) thì tính năng này không đụng vào nữa —
+// khi cần khôi phục trong lúc làm mát đang giữ, nó bàn giao mức gốc cho
+// phía làm mát trả hộ lúc kết thúc, không giành nhau.
+static void HandleBrightHeat(NSDictionary *p, NSDictionary *st) {
+    BOOL on = PB(p, K_BRIGHT_HEAT, NO);
+    double temp = [st[S_TEMP] doubleValue];
+    int selfTemp = p[K_SELF_TEMP] ? [p[K_SELF_TEMP] intValue] : 42;
+    if (selfTemp < 38) selfTemp = 38;
+    if (selfTemp > 48) selfTemp = 48;
+    if (gBrightHeatActive && (!on || temp <= selfTemp - 2)) {
+        if (gCoolPrevBright >= 0) {
+            if (gBrightHeatPrev >= 0) gCoolPrevBright = gBrightHeatPrev; // làm mát trả về mức gốc khi xong
+        } else if (gBrightHeatPrev >= 0) {
+            SetBrightness(gBrightHeatPrev);
+        }
+        CGLog(@"giảm sáng theo nhiệt: TẮT, trả độ sáng về %.2f (pin %.1f°C)", gBrightHeatPrev, temp);
+        gBrightHeatPrev = -1;
+        gBrightHeatActive = NO;
+        return;
+    }
+    if (!on || gBrightHeatActive) return;
+    if (temp < selfTemp) return;
+    if (gCoolPrevBright >= 0) return; // làm mát khi sạc đang giữ độ sáng — không giành
+    float cur = CurrentBrightness();
+    int capPct = p[K_BRIGHT_HEAT_CAP] ? [p[K_BRIGHT_HEAT_CAP] intValue] : 70;
+    if (capPct < 50) capPct = 50;
+    if (capPct > 90) capPct = 90;
+    float cap = capPct / 100.0f;
+    if (cur > cap && SetBrightness(cap)) {
+        gBrightHeatPrev = cur;
+        gBrightHeatActive = YES;
+        CGLog(@"giảm sáng theo nhiệt: BẬT, hạ trần độ sáng %.2f -> %.2f (pin %.1f°C, ngưỡng %d°C)", cur, cap, temp, selfTemp);
+    }
+}
+
+// ---------- 0.3.2: Giảm hiệu ứng kính mờ ở mức Tiết kiệm/Siêu ----------
+// Bật Giảm trong suốt của hệ thống (API riêng của Accessibility, dò bằng
+// dlsym — thiếu ký hiệu thì ghi log một lần rồi bỏ qua, không bao giờ sập).
+// Giá trị gốc của người dùng được ghi lại ở lần áp dụng đầu tiên và trả lại
+// nguyên vẹn khi rời mức Tiết kiệm/Siêu hoặc tắt tuỳ chọn.
+typedef BOOL (*CGAXSGetFn)(void);
+typedef void (*CGAXSSetFn)(BOOL);
+static void HandleReduceBlur(NSDictionary *p) {
+    static CGAXSGetFn axGet = NULL;
+    static CGAXSSetFn axSet = NULL;
+    static BOOL axTried = NO;
+    if (!axTried) {
+        axTried = YES;
+        void *lib = dlopen("/usr/lib/libAccessibility.dylib", RTLD_LAZY);
+        if (lib) {
+            axGet = (CGAXSGetFn)dlsym(lib, "_AXSReduceTransparencyEnabled");
+            axSet = (CGAXSSetFn)dlsym(lib, "_AXSSetReduceTransparencyEnabled");
+        }
+        if (!axGet || !axSet) {
+            axGet = (CGAXSGetFn)dlsym(RTLD_DEFAULT, "_AXSReduceTransparencyEnabled");
+            axSet = (CGAXSSetFn)dlsym(RTLD_DEFAULT, "_AXSSetReduceTransparencyEnabled");
+        }
+    }
+    if (!axGet || !axSet) {
+        if (!gBlurSymLogged) {
+            gBlurSymLogged = YES;
+            CGLog(@"giảm kính mờ: không thấy API Giảm trong suốt (_AXSReduceTransparencyEnabled) trên bản iOS này — bỏ qua tuỳ chọn này");
+        }
+        return;
+    }
+    int prof = CGEffectiveProfile(p);
+    BOOL want = PB(p, K_REDUCE_BLUR, NO) && (prof == 2 || prof == 3);
+    if (want && !gBlurApplied) {
+        if (!gBlurHaveOrig) { gBlurOrig = axGet(); gBlurHaveOrig = YES; }
+        axSet(YES);
+        gBlurApplied = YES;
+        CGLog(@"giảm kính mờ: BẬT Giảm trong suốt của hệ thống (hồ sơ %d, giá trị gốc của máy: %d)", prof, gBlurOrig);
+    } else if (!want && gBlurApplied) {
+        axSet(gBlurOrig);
+        gBlurApplied = NO;
+        CGLog(@"giảm kính mờ: TẮT, trả Giảm trong suốt về giá trị gốc (%d)", gBlurOrig);
+    }
+}
+
+// ---------- 0.3.2: hệ số tăng tốc hiệu ứng ----------
+// Nạp từ prefs ở %ctor và làm mới ở vòng định kỳ; móc UIView chỉ đọc biến
+// này, không đọc file ở mỗi lần chạy hiệu ứng.
+static void CGUpdateAnimFactor(NSDictionary *p) {
+    if (!PB(p, K_ANIM_SPEED, NO)) { gAnimFactor = 1.0; return; }
+    double f = (p[K_ANIM_SPEED_VAL] ? [p[K_ANIM_SPEED_VAL] intValue] : 14) / 10.0;
+    if (f < 1.0) f = 1.0;
+    if (f > 2.0) f = 2.0;
+    gAnimFactor = f;
+}
+
 // ---------- Vòng kiểm tra định kỳ ----------
 static void PeriodicTick(void) {
     NSFileManager *fm = [NSFileManager defaultManager];
@@ -803,7 +934,8 @@ static void PeriodicTick(void) {
     // mỗi 30 giây kể cả khi người dùng tắt hết (một nguồn nóng máy).
     BOOL anyFeature = PB(p, K_ENABLED, NO) || PB(p, K_SAVE_ON, NO) || PB(p, K_COOL_ON, NO) || PB(p, K_NOTIFY, NO)
         || PB(p, K_LOWBAT_ON, NO) || PB(p, K_CABLE_ON, NO) || PB(p, K_OUTAGE_ON, NO) || PB(p, K_ALARM_ON, NO)
-        || PB(p, K_CAL_ON, NO) || ([p[K_HOME_WIFI] isKindOfClass:[NSString class]] && [p[K_HOME_WIFI] length] > 0);
+        || PB(p, K_CAL_ON, NO) || PB(p, K_BRIGHT_HEAT, NO) || PB(p, K_REDUCE_BLUR, NO) || PB(p, K_ANIM_SPEED, NO)
+        || ([p[K_HOME_WIFI] isKindOfClass:[NSString class]] && [p[K_HOME_WIFI] length] > 0);
     if (!anyFeature) return;
     double now = [[NSDate date] timeIntervalSince1970];
 
@@ -889,12 +1021,39 @@ static void PeriodicTick(void) {
     CheckCalendar(p);
     CheckWiFiContext(p);
     HandleCooling(p, st);
+    HandleBrightHeat(p, st);   // 0.3.2: chạy sau làm mát để nhường quyền giữ độ sáng
+    HandleReduceBlur(p);       // 0.3.2
+    CGUpdateAnimFactor(p);     // 0.3.2
 }
+
+// ---------- 0.3.2: Tăng tốc hiệu ứng trong SpringBoard (thử nghiệm) ----------
+// Móc các biến thể animate theo thời lượng phổ biến của UIView: thời lượng
+// được chia cho hệ số người dùng chọn (1.0x-2.0x, nạp vào gAnimFactor ở
+// %ctor và vòng định kỳ). Tweak chỉ nạp vào SpringBoard (plist lọc +
+// %ctor kiểm tra bundle id) nên hiệu ứng trong app không bị đụng.
+static NSTimeInterval CGAnimDuration(NSTimeInterval d) {
+    return gAnimFactor > 1.0 ? d / gAnimFactor : d;
+}
+
+%hook UIView
++ (void)animateWithDuration:(NSTimeInterval)duration animations:(void (^)(void))animations {
+    %orig(CGAnimDuration(duration), animations);
+}
++ (void)animateWithDuration:(NSTimeInterval)duration animations:(void (^)(void))animations completion:(void (^)(BOOL finished))completion {
+    %orig(CGAnimDuration(duration), animations, completion);
+}
++ (void)animateWithDuration:(NSTimeInterval)duration delay:(NSTimeInterval)delay options:(UIViewAnimationOptions)options animations:(void (^)(void))animations completion:(void (^)(BOOL finished))completion {
+    %orig(CGAnimDuration(duration), delay, options, animations, completion);
+}
+%end
 
 %ctor {
     @autoreleasepool {
         if (![[NSBundle mainBundle].bundleIdentifier isEqualToString:@"com.apple.springboard"]) return;
         CGLog(@"tweak 0.3.0 nạp vào SpringBoard");
+        // 0.3.2: nạp hệ số tăng tốc hiệu ứng và ghi log một lần khi nạp.
+        CGUpdateAnimFactor(Prefs());
+        CGLog(@"tăng tốc hiệu ứng: %@ (hệ số %.1fx)", gAnimFactor > 1.0 ? @"BẬT" : @"tắt", gAnimFactor);
         RecoverFromCrash();
         gBgSince = [NSMutableDictionary dictionary];
         gFrozenApps = [NSMutableDictionary dictionary];

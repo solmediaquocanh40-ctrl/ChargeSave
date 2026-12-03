@@ -97,7 +97,7 @@ static NSString *CGProxyStr(id proxy, SEL sel) {
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)sec {
     if (sec == 0) return @"Các app này KHÔNG bao giờ bị đóng băng, khoá cứng ngay trong code của tweak — không tắt được ở bất kỳ đâu. Thông báo và cuộc gọi của chúng đi qua đường push hệ thống nên vẫn tới ngay.";
     if (sec == 1) return @"App mở từ 5 lần/ngày được máy tự thêm vào đây và luôn được sống. Vuốt sang trái để gỡ một app khỏi danh sách đã học (app sẽ quay về theo mức chung).";
-    return @"Chạm vào một app để đổi trạng thái: Theo mức chung (mặc định) → Đóng băng ngay khi rời màn hình → Không bao giờ → quay vòng. App đang phát nhạc, dẫn đường, tải dở hoặc đang gọi vẫn được miễn đóng băng cho tới khi xong việc, bất kể trạng thái ở đây.";
+    return @"Chạm vào một app để đổi trạng thái: Theo mức chung (mặc định) → Đóng băng ngay khi rời màn hình → Không bao giờ → Đóng hẳn khi tới lượt (app bị đóng hoàn toàn thay vì đóng băng, mở lại sẽ nạp lại từ đầu) → quay vòng. App đang phát nhạc, dẫn đường, tải dở hoặc đang gọi vẫn được miễn mọi xử lý cho tới khi xong việc, bất kể trạng thái ở đây.";
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
@@ -139,7 +139,8 @@ static NSString *CGProxyStr(id proxy, SEL sel) {
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     int state = [self perApp][bid] ? [[self perApp][bid] intValue] : 1;
     NSString *stateText = state == 0 ? @"Đóng băng ngay khi rời màn hình"
-                        : state == 2 ? @"Không bao giờ đóng băng" : @"Theo mức chung";
+                        : state == 2 ? @"Không bao giờ đóng băng"
+                        : state == 3 ? @"Đóng hẳn khi tới lượt" : @"Theo mức chung";
     NSMutableString *sub = [NSMutableString stringWithString:stateText];
     if ([[self learnedApps] containsObject:bid]) [sub appendString:@" • đã học — luôn sống"];
     if ([[self exceptApps] containsObject:bid]) [sub appendString:@" • ngoại lệ trong Cài đặt — luôn sống"];
@@ -154,7 +155,7 @@ static NSString *CGProxyStr(id proxy, SEL sel) {
     NSString *bid = app[@"bid"];
     NSMutableDictionary *per = [[self perApp] mutableCopy];
     int cur = per[bid] ? [per[bid] intValue] : 1;
-    int next = (cur + 1) % 3;
+    int next = (cur + 1) % 4;   // 0.3.2: vòng 4 trạng thái, thêm "đóng hẳn" (3)
     per[bid] = @(next);
     CGSetPref(K_FREEZE_PER_APP, per);
     [tv reloadRowsAtIndexPaths:@[ip] withRowAnimation:UITableViewRowAnimationNone];

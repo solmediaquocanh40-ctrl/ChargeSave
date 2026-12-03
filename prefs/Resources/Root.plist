@@ -1245,7 +1245,99 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>Bản 0.2.3 nóng máy vì daemon kiểm tra mỗi 15 giây và ghi file liên tục. Bản 0.3.0: daemon gõ nhịp thích ứng (15/60/300 giây theo trạng thái), chỉ ghi file khi có thay đổi thật, và tự giảm tải khi pin nóng. Số lần daemon thức/ghi mỗi ngày hiện ở thẻ Trạng thái trên cùng để bạn đối chiếu.</string>
+			<string>Giảm sáng theo nhiệt: pin nóng tới ngưỡng tự giảm tải của daemon thì hạ trần độ sáng màn hình xuống mức dưới đây, pin nguội thì trả lại độ sáng cũ (nếu làm mát khi sạc đang giữ độ sáng thì nhường cho làm mát). Đêm mát: CHỈ đóng băng đúng tiến trình mediaanalysisd (phân tích ảnh của hệ thống, tên được kiểm chứng trước khi ra hiệu) khi đang cắm sạc liên tục từ 10 phút trong khung giờ đêm của phần tiết kiệm; rút sạc hoặc hết khung giờ là thả ngay — mặc định tắt. Tăng tốc hiệu ứng: THỬ NGHIỆM, rút ngắn thời lượng hiệu ứng mở/đóng app trong SpringBoard theo hệ số dưới đây. Giảm hiệu ứng kính mờ: khi hồ sơ ở mức Tiết kiệm hoặc Siêu thì bật Giảm trong suốt của hệ thống để GPU đỡ việc; rời hai mức đó là trả lại đúng giá trị gốc của máy.</string>
+			<key>label</key>
+			<string>Mát và mượt hơn</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.chargeguard.prefs</string>
+			<key>key</key>
+			<string>brightHeat</string>
+			<key>label</key>
+			<string>Giảm sáng khi pin nóng</string>
+		</dict>
+		<dict>
+			<key>CGUnit</key>
+			<string>%</string>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>70.0</real>
+			<key>defaults</key>
+			<string>com.chargeguard.prefs</string>
+			<key>key</key>
+			<string>brightHeatCap</string>
+			<key>label</key>
+			<string>Trần độ sáng khi nóng (%)</string>
+			<key>max</key>
+			<real>90.0</real>
+			<key>min</key>
+			<real>50.0</real>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.chargeguard.prefs</string>
+			<key>key</key>
+			<string>nightCool</string>
+			<key>label</key>
+			<string>Đêm mát: đóng băng phân tích ảnh khi sạc đêm</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.chargeguard.prefs</string>
+			<key>key</key>
+			<string>animSpeed</string>
+			<key>label</key>
+			<string>Tăng tốc hiệu ứng (thử nghiệm)</string>
+		</dict>
+		<dict>
+			<key>CGUnit</key>
+			<string>/10</string>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>14.0</real>
+			<key>defaults</key>
+			<string>com.chargeguard.prefs</string>
+			<key>key</key>
+			<string>animSpeedVal</string>
+			<key>label</key>
+			<string>Tốc độ hiệu ứng (14/10 = nhanh 1,4 lần)</string>
+			<key>max</key>
+			<real>20.0</real>
+			<key>min</key>
+			<real>10.0</real>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.chargeguard.prefs</string>
+			<key>key</key>
+			<string>reduceBlur</string>
+			<key>label</key>
+			<string>Giảm hiệu ứng kính mờ ở mức Tiết kiệm/Siêu</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Bản 0.2.3 nóng máy vì daemon kiểm tra mỗi 15 giây và ghi file liên tục. Bản 0.3.0: daemon gõ nhịp thích ứng (15/60/300 giây theo trạng thái), chỉ ghi file khi có thay đổi thật, và tự giảm tải khi pin nóng. Số lần daemon thức/ghi mỗi ngày hiện ở thẻ Trạng thái trên cùng để bạn đối chiếu. Tự siết đóng băng khi nóng (0.3.2): pin nóng tới ngưỡng tự siết thì thời gian chờ đóng băng app nền rút ngắn (Tiết kiệm còn 3 phút, Siêu còn 1 phút), máy nguội thì tự trả về bình thường.</string>
 			<key>label</key>
 			<string>Tự bảo vệ — chống chính tweak làm nóng máy</string>
 		</dict>
@@ -1276,6 +1368,36 @@
 			<string>Ngưỡng tự giảm tải (°C)</string>
 			<key>max</key>
 			<real>48.0</real>
+			<key>min</key>
+			<real>38.0</real>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.chargeguard.prefs</string>
+			<key>key</key>
+			<string>heatTighten</string>
+			<key>label</key>
+			<string>Tự siết đóng băng app nền khi pin nóng</string>
+		</dict>
+		<dict>
+			<key>CGUnit</key>
+			<string>°C</string>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>40.0</real>
+			<key>defaults</key>
+			<string>com.chargeguard.prefs</string>
+			<key>key</key>
+			<string>heatTightenTemp</string>
+			<key>label</key>
+			<string>Ngưỡng tự siết (°C)</string>
+			<key>max</key>
+			<real>45.0</real>
 			<key>min</key>
 			<real>38.0</real>
 		</dict>
@@ -1359,9 +1481,9 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>0.3.1: sửa lỗi mất icon app ngoài màn hình và mất mục Cài đặt (Info.plist của app nay đóng gói đúng vị trí, postinst tự chuẩn hoá quyền đọc). 0.3.0: daemon chống nóng (nhịp thích ứng, ghi khi thay đổi, tự giảm tải khi máy nóng), đóng băng app nền theo mức Tiết kiệm/Siêu mà vẫn giữ nguyên thông báo cuộc gọi và tin nhắn, miễn đóng băng theo hoạt động, tự học app hay dùng, 5 theme cho app. Các bản trước: giới hạn sạc, sạc xung, lưu kho pin, làm mát khi sạc, tiết kiệm khi tắt màn hình.</string>
+			<string>0.3.2: daemon phản ứng ngay khi đổi cài đặt (nghe tín hiệu đổi prefs thay vì chờ nhịp kiểm tra), trả lại 6 nền màu cũ trong app, thêm 6 tuỳ chọn mát và mượt hơn: tự siết đóng băng khi pin nóng, giảm sáng theo nhiệt, đêm mát (đóng băng phân tích ảnh khi sạc đêm), đóng hẳn từng app, tăng tốc hiệu ứng (thử nghiệm), giảm hiệu ứng kính mờ. 0.3.1: sửa lỗi mất icon app ngoài màn hình và mất mục Cài đặt (Info.plist của app nay đóng gói đúng vị trí, postinst tự chuẩn hoá quyền đọc). 0.3.0: daemon chống nóng (nhịp thích ứng, ghi khi thay đổi, tự giảm tải khi máy nóng), đóng băng app nền theo mức Tiết kiệm/Siêu mà vẫn giữ nguyên thông báo cuộc gọi và tin nhắn, miễn đóng băng theo hoạt động, tự học app hay dùng, 5 theme cho app. Các bản trước: giới hạn sạc, sạc xung, lưu kho pin, làm mát khi sạc, tiết kiệm khi tắt màn hình.</string>
 			<key>label</key>
-			<string>ChargeGuard 0.3.1</string>
+			<string>ChargeGuard 0.3.2</string>
 		</dict>
 	</array>
 	<key>title</key>

@@ -1,4 +1,4 @@
-// chargeguardd 0.3.1 - daemon chạy bằng quyền root, đọc pin và ngắt/mở sạc theo giới hạn.
+// chargeguardd 0.3.2 - daemon chạy bằng quyền root, đọc pin và ngắt/mở sạc theo giới hạn.
 // Mặc định luôn là SẠC BÌNH THƯỜNG. Chỉ ngắt sạc khi đã kiểm chứng được một cách ngắt hoạt động.
 // 0.2.0: nhớ phương thức ngắt đã thắng, sạc xung, chế độ lưu kho, vệ sĩ nhiệt khẩn cấp,
 // cảnh báo cáp chập chờn, phát hiện pin bất thường, lịch sử sạc, log bền ở Documents.
@@ -13,7 +13,19 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <stdarg.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <string.h>
+#import <notify.h>
 #import "../Shared/CGShared.h"
+
+// SDK iOS của Theos KHÔNG có <libproc.h> (bài học #21) — tự khai báo đúng phần
+// cần dùng: liệt kê pid và đọc tên tiến trình cho tính năng Đêm mát (0.3.2).
+#ifndef PROC_ALL_PIDS
+#define PROC_ALL_PIDS 1
+#endif
+int proc_listpids(uint32_t type, uint32_t typeinfo, void *buffer, int buffersize);
+int proc_name(int pid, void *buffer, uint32_t buffersize);
 
 // ---------------- Log (0.2.0: ghi ở Documents, không mất khi gỡ tweak) ----------------
 static BOOL gLogOn = YES;
@@ -297,6 +309,17 @@ static BOOL InNightWindow(NSDictionary *p) {
     return h >= startH || h < endH;
 }
 
+// 0.3.2: cửa sổ giờ đêm theo khoá của phần tiết kiệm (saveNightStart/End),
+// khác cửa sổ của sạc xung ở trên (pulseNightStart/End).
+static BOOL InSaveNightWindow(NSDictionary *p) {
+    int startH = p[K_SAVE_NIGHT_START] ? [p[K_SAVE_NIGHT_START] intValue] : 22;
+    int endH = p[K_SAVE_NIGHT_END] ? [p[K_SAVE_NIGHT_END] intValue] : 6;
+    if (startH == endH) return NO;
+    NSInteger h = [[NSCalendar currentCalendar] component:NSCalendarUnitHour fromDate:[NSDate date]];
+    if (startH < endH) return h >= startH && h < endH;
+    return h >= startH || h < endH;
+}
+
 // Dò giới hạn sạc gốc của Apple (iOS 17+ trên máy đời mới): chỉ dò có bằng chứng
 // là file cài đặt của hệ thống sạc thông minh tồn tại và có khóa bật. Kết quả ghi
 // vào trạng thái để người dùng và log cùng thấy; có công tắc cho phép dùng tiếp.
@@ -323,6 +346,61 @@ static void AppendHistory(BatInfo b) {
     while (h.count > 2200) [h removeObjectAtIndex:0];
     [h writeToFile:CG_HISTORY_PATH atomically:YES];
     chmod([CG_HISTORY_PATH fileSystemRepresentation], 0666);
+}
+
+// ---------------- 0.3.2: Đêm mát — đóng băng mediaanalysisd khi sạc đêm ----------------
+// Ban đêm cắm sạc lâu là lúc iOS chạy phân tích ảnh (mediaanalysisd) làm máy
+// ấm ngay trên dock. Khi đủ cả ba điều kiện {đang cắm nguồn, trong khung giờ
+// đêm của phần tiết kiệm, đã cắm liên tục >= 10 phút} thì SIGSTOP đúng tiến
+// trình đó; điều kiện vỡ ở điểm nào là SIGCONT thả ngay. AN TOÀN CỨNG: chỉ
+// ra hiệu cho pid mà proc_name xác nhận tên khớp tuyệt đối "mediaanalysisd",
+// kiểm chứng lại trước cả hai lần ra hiệu; không thấy tiến trình thì im lặng.
+static pid_t gNightCoolPid = 0;
+static BOOL gNightCoolFrozen = NO;
+
+static pid_t CGFindPidByName(const char *want) {
+    int sz = proc_listpids(PROC_ALL_PIDS, 0, NULL, 0);
+    if (sz <= 0) return 0;
+    int *pids = (int *)malloc((size_t)sz);
+    if (!pids) return 0;
+    int got = proc_listpids(PROC_ALL_PIDS, 0, pids, sz);
+    int count = (got > 0 ? got : sz) / (int)sizeof(int);
+    pid_t found = 0;
+    for (int i = 0; i < count; i++) {
+        if (pids[i] <= 0) continue;
+        char nm[256];
+        if (proc_name(pids[i], nm, sizeof(nm)) > 0 && strcmp(nm, want) == 0) { found = (pid_t)pids[i]; break; }
+    }
+    free(pids);
+    return found;
+}
+
+static BOOL CGPidIsMediaAnalysis(pid_t pid) {
+    if (pid <= 0) return NO;
+    char nm[256];
+    return proc_name((int)pid, nm, sizeof(nm)) > 0 && strcmp(nm, "mediaanalysisd") == 0;
+}
+
+static void NightCoolTick(NSDictionary *p, BatInfo b, double now) {
+    // Tiến trình đang giữ mà biến mất hoặc pid đã bị tái dùng cho việc khác
+    // thì quên trạng thái (không ra hiệu nữa), vòng sau tìm lại từ đầu.
+    if (gNightCoolFrozen && !CGPidIsMediaAnalysis(gNightCoolPid)) {
+        gNightCoolFrozen = NO; gNightCoolPid = 0;
+    }
+    BOOL on = p[K_NIGHT_COOL] ? [p[K_NIGHT_COOL] boolValue] : NO;
+    double pluggedSince = [gState[@"pluggedSince"] doubleValue];
+    BOOL cond = on && b.external && pluggedSince > 0 && (now - pluggedSince) >= 600.0 && InSaveNightWindow(p);
+    if (cond && !gNightCoolFrozen) {
+        pid_t pid = CGFindPidByName("mediaanalysisd");
+        if (pid > 0 && kill(pid, SIGSTOP) == 0) {
+            gNightCoolPid = pid; gNightCoolFrozen = YES;
+            CGLog(@"đêm mát: đóng băng mediaanalysisd (%d) — đang sạc lâu trong khung giờ đêm", (int)pid);
+        }
+    } else if (!cond && gNightCoolFrozen) {
+        kill(gNightCoolPid, SIGCONT);
+        CGLog(@"đêm mát: thả mediaanalysisd (%d) — điều kiện đêm mát đã hết", (int)gNightCoolPid);
+        gNightCoolFrozen = NO; gNightCoolPid = 0;
+    }
 }
 
 // ---------------- Vòng lặp chính ----------------
@@ -532,6 +610,7 @@ static void Tick(void) {
     }
     if (gEmerg && enabled) gMsg = [NSString stringWithFormat:@"VỆ SĨ NHIỆT: pin %.1f°C, đã ngắt sạc để bảo vệ pin.", b.tempC];
 
+    NightCoolTick(p, b, now);   // 0.3.2: đêm mát (đóng băng mediaanalysisd khi sạc đêm)
     WriteStatus(b);
 
     // --- Lịch sử: tối đa 15 phút một mẫu (bản cũ ~5 phút, mỗi lần viết lại cả file) ---
@@ -572,12 +651,15 @@ int main(int argc, char **argv) {
         LoadState();
         if (gState[@"working"]) gWorking = [gState[@"working"] intValue];
         gAllFailed = [gState[@"allFailed"] boolValue];
-        CGLog(@"chargeguardd 0.3.1 khởi động (phương thức đã nhớ: %@)", gWorking >= 0 ? MethodName(gWorking) : @"chưa có");
+        CGLog(@"chargeguardd 0.3.2 khởi động (phương thức đã nhớ: %@)", gWorking >= 0 ? MethodName(gWorking) : @"chưa có");
         ReleaseAllMethods();              // luôn bắt đầu ở trạng thái sạc bình thường
         // Dọn khi bị tắt
         signal(SIGTERM, SIG_IGN);
         dispatch_source_t term = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGTERM, 0, dispatch_get_main_queue());
-        dispatch_source_set_event_handler(term, ^{ ReleaseAllMethods(); CGLog(@"nhận SIGTERM, mở sạc và thoát"); exit(0); });
+        dispatch_source_set_event_handler(term, ^{
+            if (gNightCoolFrozen && CGPidIsMediaAnalysis(gNightCoolPid)) kill(gNightCoolPid, SIGCONT);
+            ReleaseAllMethods(); CGLog(@"nhận SIGTERM, mở sạc và thoát"); exit(0);
+        });
         dispatch_resume(term);
 
         // 0.3.0: nhịp khởi đầu 15 giây để có số đọc đầu tiên nhanh, sau đó Tick
@@ -586,6 +668,15 @@ int main(int argc, char **argv) {
         dispatch_source_set_timer(gTimer, dispatch_time(DISPATCH_TIME_NOW, 0), 15 * NSEC_PER_SEC, 2 * NSEC_PER_SEC);
         dispatch_source_set_event_handler(gTimer, ^{ @autoreleasepool { Tick(); } });
         dispatch_resume(gTimer);
+
+        // 0.3.2: nghe tín hiệu đổi cài đặt (app và trang Cài đặt phát bằng
+        // notify_post mỗi lần ghi prefs) để Tick NGAY — trước đây daemon chỉ
+        // biết thay đổi ở nhịp timer kế tiếp (60 giây khi sạc, 300 giây khi
+        // dùng pin) nên ghim sạc/giới hạn đổi xong phải chờ rất lâu mới ăn.
+        static int prefsNotifyTok = 0;
+        notify_register_dispatch(CG_PREFS_NOTIFY, &prefsNotifyTok, dispatch_get_main_queue(), ^(int t) {
+            @autoreleasepool { Tick(); }
+        });
         [[NSRunLoop mainRunLoop] run];
     }
     return 0;

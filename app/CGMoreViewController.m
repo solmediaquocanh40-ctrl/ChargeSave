@@ -13,6 +13,22 @@ extern char **environ;
 @property (nonatomic, strong) UISwitch *nightSwitch;
 @end
 
+// 0.3.2: ghi một dòng vào log chung của ChargeGuard, đúng định dạng của
+// daemon ("MM-dd HH:mm:ss nội dung", thêm thẻ [app]) — các nhánh lỗi của
+// chọn/lưu ảnh nền từ nay luôn có dấu vết, không im lặng nữa (bài học #49).
+static void CGAppLog(NSString *msg) {
+    NSDateFormatter *df = [NSDateFormatter new];
+    df.dateFormat = @"MM-dd HH:mm:ss";
+    NSString *line = [NSString stringWithFormat:@"%@ [app] %@\n", [df stringFromDate:[NSDate date]], msg];
+    NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:CG_LOG_PATH];
+    if (!fh) {
+        [@"" writeToFile:CG_LOG_PATH atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        chmod([CG_LOG_PATH fileSystemRepresentation], 0666);
+        fh = [NSFileHandle fileHandleForWritingAtPath:CG_LOG_PATH];
+    }
+    if (fh) { [fh seekToEndOfFile]; [fh writeData:[line dataUsingEncoding:NSUTF8StringEncoding]]; [fh closeFile]; }
+}
+
 @implementation CGMoreViewController
 
 - (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
@@ -39,6 +55,8 @@ static NSArray *CGKnownKeys(void) {
              K_FREEZE_PER_APP, K_GAME_APPS, K_LEARNED_APPS, @"gameText",
              K_SAVE_SCREENOFF_CPU, K_SAVE_BATT_GATE, K_SAVE_NIGHT_ON, K_SAVE_NIGHT_START, K_SAVE_NIGHT_END,
              K_SELF_GUARD, K_SELF_TEMP,
+             K_HEAT_TIGHTEN, K_HEAT_TIGHTEN_TEMP, K_BRIGHT_HEAT, K_BRIGHT_HEAT_CAP,
+             K_NIGHT_COOL, K_ANIM_SPEED, K_ANIM_SPEED_VAL, K_REDUCE_BLUR,
              K_APP_THEME, K_THEME_NIGHT_ON, K_THEME_NIGHT_START, K_THEME_NIGHT_END, K_THEME_NIGHT_MODE];
 }
 
@@ -46,7 +64,7 @@ static NSArray *CGKnownKeys(void) {
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 4; }
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)sec {
-    if (sec == 0) return 11;   // 5 theme + đêm (công tắc, theme đêm, 2 giờ) + ảnh nền (chọn, xoá)
+    if (sec == 0) return 12;   // 5 theme + đêm (công tắc, theme đêm, 2 giờ) + nền màu cũ + ảnh nền (chọn, xoá)
     if (sec == 1) return 1;
     if (sec == 2) return 4;
     return 3;
@@ -56,8 +74,8 @@ static NSArray *CGKnownKeys(void) {
 }
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)sec {
     if (sec == 0) return @"Theme chỉ đổi bảng màu nền và điểm nhấn, bố cục giữ nguyên. Đen OLED dùng nền đen tuyền — điểm ảnh OLED tắt hẳn nên theme này tự nó cũng đỡ hao pin. Chọn ảnh nền ở dưới sẽ quay về hệ nền cũ và bỏ qua theme.";
-    if (sec == 1) return @"Trạng thái từng app ghi vào khoá freezePerApp, tweak đọc cùng khoá đó. Danh sách trắng khoá cứng không có ở đây vì không chỉnh được ở bất kỳ đâu.";
-    if (sec == 3) return @"ChargeGuard 0.3.1 — daemon chống nóng, đóng băng app nền giữ nguyên thông báo, giới hạn sạc, sạc xung, lưu kho pin, làm mát khi sạc. Mọi cài đặt ở đây đồng bộ với trang ChargeGuard trong Cài đặt.";
+    if (sec == 1) return @"Trạng thái từng app ghi vào khoá freezePerApp, tweak đọc cùng khoá đó. Danh sách trắng khoá cứng không có ở đây vì không chỉnh được ở bất kỳ đâu. Riêng trạng thái 'Đóng hẳn khi tới lượt' cũng đặt trong trang chỉnh từng app: app tới lượt sẽ bị đóng hẳn thay vì đóng băng, và mọi lớp miễn trừ (khoá cứng, ngoại lệ, đang phát nhạc/gọi/game) vẫn áp dụng trước như với đóng băng.";
+    if (sec == 3) return @"ChargeGuard 0.3.2 — daemon chống nóng, đóng băng app nền giữ nguyên thông báo, giới hạn sạc, sạc xung, lưu kho pin, làm mát khi sạc. Mọi cài đặt ở đây đồng bộ với trang ChargeGuard trong Cài đặt.";
     return nil;
 }
 
@@ -107,6 +125,15 @@ static NSArray *CGKnownKeys(void) {
             cell.textLabel.text = @"Giờ kết thúc đêm";
             cell.detailTextLabel.text = [NSString stringWithFormat:@"%d:00", CGI(p, K_THEME_NIGHT_END, 6)];
         } else if (ip.row == 9) {
+            // 0.3.2: trả lại hàng chọn 6 nền màu cũ (mode 1-6 của hệ nền cũ).
+            cell.textLabel.text = @"Nền màu cũ";
+            if ([CGTheme hasDesignTheme]) {
+                cell.detailTextLabel.text = @"Đang dùng theme mới";
+            } else {
+                NSInteger m = [CGTheme mode];
+                cell.detailTextLabel.text = (m >= 1 && m <= 6) ? [CGTheme modeNames][m] : @"Chưa chọn";
+            }
+        } else if (ip.row == 10) {
             cell.textLabel.text = @"Chọn ảnh nền từ thư viện…";
             cell.textLabel.textColor = [UIColor systemBlueColor];
             cell.accessoryType = UITableViewCellAccessoryNone;
@@ -124,7 +151,7 @@ static NSArray *CGKnownKeys(void) {
         cell.textLabel.textColor = [UIColor labelColor];
         cell.textLabel.text = @"Chỉnh riêng từng app";
         NSArray *learned = [p[K_LEARNED_APPS] isKindOfClass:[NSArray class]] ? p[K_LEARNED_APPS] : @[];
-        cell.detailTextLabel.text = [NSString stringWithFormat:@"Đặt từng app: đóng băng ngay / theo mức chung / không bao giờ. Máy đã học %lu app.", (unsigned long)learned.count];
+        cell.detailTextLabel.text = [NSString stringWithFormat:@"Đặt từng app: đóng băng ngay / theo mức chung / không bao giờ / đóng hẳn. Máy đã học %lu app.", (unsigned long)learned.count];
         cell.detailTextLabel.numberOfLines = 2;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         cell.selectionStyle = UITableViewCellSelectionStyleDefault;
@@ -148,6 +175,29 @@ static NSArray *CGKnownKeys(void) {
 }
 
 - (void)nightSwitchChanged { CGSetPref(K_THEME_NIGHT_ON, @(self.nightSwitch.on)); }
+
+// 0.3.2: bảng chọn 6 nền màu cũ (modeNames 1-6). Chọn một màu = quay về hệ
+// nền cũ: gỡ khoá theme thiết kế khỏi prefs chung (đúng như nhánh chọn ảnh
+// nền vẫn làm), đặt mode màu, áp dụng ngay lên bảng.
+- (void)pickOldColor {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Nền màu cũ" message:@"Chọn một màu nền kiểu cũ. Chọn màu sẽ bỏ theme mới và quay về hệ nền cũ." preferredStyle:UIAlertControllerStyleActionSheet];
+    NSArray *names = [CGTheme modeNames];
+    for (NSInteger i = 1; i <= 6; i++) {
+        NSInteger ii = i;
+        [a addAction:[UIAlertAction actionWithTitle:names[ii] style:UIAlertActionStyleDefault handler:^(UIAlertAction *act) {
+            CFPreferencesSetAppValue((__bridge CFStringRef)K_APP_THEME, NULL, (__bridge CFStringRef)CG_DOMAIN);
+            CFPreferencesAppSynchronize((__bridge CFStringRef)CG_DOMAIN);
+            [CGTheme setMode:ii];
+            [CGTheme applyToTableView:self.tableView];
+            [CGTheme applyAccentToWindow:self.view.window];
+            [self.tableView reloadData];
+        }]];
+    }
+    [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
+    a.popoverPresentationController.sourceView = self.view;
+    a.popoverPresentationController.sourceRect = CGRectMake(self.view.bounds.size.width / 2, self.view.bounds.size.height / 2, 1, 1);
+    [self presentViewController:a animated:YES completion:nil];
+}
 
 - (void)pickNightTheme {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Theme tối dùng ban đêm" message:@"Ban đêm app sẽ tự chuyển sang theme này." preferredStyle:UIAlertControllerStyleActionSheet];
@@ -194,13 +244,15 @@ static NSArray *CGKnownKeys(void) {
         } else if (ip.row == 8) {
             [self pickHourForKey:K_THEME_NIGHT_END title:@"Giờ kết thúc đêm"];
         } else if (ip.row == 9) {
+            [self pickOldColor];
+        } else if (ip.row == 10) {
             PHPickerConfiguration *cfg = [[PHPickerConfiguration alloc] initWithPhotoLibrary:[PHPhotoLibrary sharedPhotoLibrary]];
             cfg.filter = [PHPickerFilter imagesFilter];
             cfg.selectionLimit = 1;
             PHPickerViewController *picker = [[PHPickerViewController alloc] initWithConfiguration:cfg];
             picker.delegate = self;
             [self presentViewController:picker animated:YES completion:nil];
-        } else if (ip.row == 10) {
+        } else if (ip.row == 11) {
             [CGTheme removeBackgroundImage];
             if ([CGTheme mode] == 7) [CGTheme setMode:0];
             [CGTheme applyToTableView:self.tableView];
@@ -236,7 +288,16 @@ static NSArray *CGKnownKeys(void) {
     PHPickerResult *r = results.firstObject;
     if (!r) return;
     [r.itemProvider loadObjectOfClass:[UIImage class] completionHandler:^(id<NSItemProviderReading> obj, NSError *err) {
-        if (![obj isKindOfClass:[UIImage class]]) return;
+        if (![obj isKindOfClass:[UIImage class]]) {
+            // 0.3.2: KHÔNG im lặng nữa (bài học #49) — báo cho người dùng và
+            // ghi log kèm lý do, để lần sau nhìn log là biết kẹt ở đâu.
+            NSString *why = err ? (err.localizedDescription ?: @"lỗi không rõ") : @"dữ liệu trả về không phải ảnh";
+            dispatch_async(dispatch_get_main_queue(), ^{
+                CGAppLog([NSString stringWithFormat:@"chọn ảnh nền: tải ảnh thất bại (%@)", why]);
+                CGShowAlert(self, @"Ảnh nền", [NSString stringWithFormat:@"Không tải được ảnh đã chọn (%@). Thử chọn một ảnh khác.", why]);
+            });
+            return;
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             if ([CGTheme saveBackgroundImage:(UIImage *)obj]) {
                 // Chọn ảnh nền = quay về hệ nền cũ: gỡ khoá theme thiết kế.
@@ -246,6 +307,7 @@ static NSArray *CGKnownKeys(void) {
                 [CGTheme applyToTableView:self.tableView];
                 [self.tableView reloadData];
             } else {
+                CGAppLog(@"chọn ảnh nền: lưu ảnh thất bại (saveBackgroundImage không ghi được file)");
                 CGShowAlert(self, @"Ảnh nền", @"Không lưu được ảnh.");
             }
         });
@@ -259,7 +321,7 @@ static NSArray *CGKnownKeys(void) {
     NSMutableDictionary *out = [NSMutableDictionary dictionary];
     for (NSString *k in CGKnownKeys()) if (cur[k]) out[k] = cur[k];
     out[@"_chargeguard"] = @"settings";
-    out[@"_version"] = @"0.3.1";
+    out[@"_version"] = @"0.3.2";
     NSData *data = [NSJSONSerialization dataWithJSONObject:out options:NSJSONWritingPrettyPrinted error:nil];
     NSString *path = @"/var/mobile/Documents/ChargeGuard-settings.json";
     if (![data writeToFile:path atomically:YES]) { CGShowAlert(self, @"Xuất cài đặt", @"Không ghi được file."); return; }
@@ -294,7 +356,7 @@ static NSArray *CGKnownKeys(void) {
     NSDictionary *p = CGPrefs();
     NSDateFormatter *mf = [NSDateFormatter new];
     mf.dateFormat = @"MM/yyyy";
-    NSMutableString *r = [NSMutableString stringWithFormat:@"BÁO CÁO PIN — %@\nChargeGuard 0.3.1\n\n", [mf stringFromDate:[NSDate date]]];
+    NSMutableString *r = [NSMutableString stringWithFormat:@"BÁO CÁO PIN — %@\nChargeGuard 0.3.2\n\n", [mf stringFromDate:[NSDate date]]];
     [r appendFormat:@"Sức khoẻ pin: %@%% • Chu kỳ hiện tại: %@\n", [s[S_HEALTH] intValue] > 0 ? s[S_HEALTH] : @"?", s[S_CYCLES] ?: @"?"];
     int base = CGI(p, K_STAT_CYCLES0, 0);
     if (base > 0) [r appendFormat:@"Chu kỳ đã thêm trong tháng: %d\n", [s[S_CYCLES] intValue] - base];

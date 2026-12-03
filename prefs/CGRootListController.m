@@ -1,4 +1,4 @@
-// CGRootListController 0.3.0 — trang Cài đặt của ChargeGuard.
+// CGRootListController 0.3.2 — trang Cài đặt của ChargeGuard.
 // Giữ nguyên khung của bản cũ (trạng thái, hồ sơ, ngoại lệ, các nút công cụ)
 // và thêm: sạc cấp tốc, respring, đặt lại mặc định, xuất/nhập file cài đặt,
 // chẩn đoán đầy đủ (model máy, bản iOS, phương thức ngắt sạc) trong phần chép log.
