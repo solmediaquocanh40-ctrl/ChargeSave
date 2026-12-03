@@ -62,4 +62,13 @@ if [ -n "$APP" ] && [ -n "$UICACHE" ]; then
 else
     echo "postinst: KHÔNG đăng ký được app (APP='$APP' UICACHE='$UICACHE')" >> "$CGLOG" 2>/dev/null
 fi
+
+# 0.3.1: chuẩn hoá quyền đọc cho app / bundle Cài đặt / entry PreferenceLoader.
+# Bản build qua zip từng mang quyền 660 (chỉ root đọc được) trong khi Cài đặt và
+# SpringBoard chạy bằng user mobile → mất mục Cài đặt và icon app dù file có đủ.
+[ -n "$APP" ] && chmod -R a+rX "$APP" 2>/dev/null
+PREFSB="$PREFIX/Library/PreferenceBundles/ChargeGuardPrefs.bundle"
+[ -d "$PREFSB" ] && chmod -R a+rX "$PREFSB" 2>/dev/null
+ENTRY="$PREFIX/Library/PreferenceLoader/Preferences/ChargeGuard.plist"
+[ -f "$ENTRY" ] && chmod a+r "$ENTRY" 2>/dev/null
 exit 0

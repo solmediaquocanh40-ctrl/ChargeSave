@@ -57,7 +57,7 @@ static NSArray *CGKnownKeys(void) {
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)sec {
     if (sec == 0) return @"Theme chỉ đổi bảng màu nền và điểm nhấn, bố cục giữ nguyên. Đen OLED dùng nền đen tuyền — điểm ảnh OLED tắt hẳn nên theme này tự nó cũng đỡ hao pin. Chọn ảnh nền ở dưới sẽ quay về hệ nền cũ và bỏ qua theme.";
     if (sec == 1) return @"Trạng thái từng app ghi vào khoá freezePerApp, tweak đọc cùng khoá đó. Danh sách trắng khoá cứng không có ở đây vì không chỉnh được ở bất kỳ đâu.";
-    if (sec == 3) return @"ChargeGuard 0.3.0 — daemon chống nóng, đóng băng app nền giữ nguyên thông báo, giới hạn sạc, sạc xung, lưu kho pin, làm mát khi sạc. Mọi cài đặt ở đây đồng bộ với trang ChargeGuard trong Cài đặt.";
+    if (sec == 3) return @"ChargeGuard 0.3.1 — daemon chống nóng, đóng băng app nền giữ nguyên thông báo, giới hạn sạc, sạc xung, lưu kho pin, làm mát khi sạc. Mọi cài đặt ở đây đồng bộ với trang ChargeGuard trong Cài đặt.";
     return nil;
 }
 
@@ -259,7 +259,7 @@ static NSArray *CGKnownKeys(void) {
     NSMutableDictionary *out = [NSMutableDictionary dictionary];
     for (NSString *k in CGKnownKeys()) if (cur[k]) out[k] = cur[k];
     out[@"_chargeguard"] = @"settings";
-    out[@"_version"] = @"0.3.0";
+    out[@"_version"] = @"0.3.1";
     NSData *data = [NSJSONSerialization dataWithJSONObject:out options:NSJSONWritingPrettyPrinted error:nil];
     NSString *path = @"/var/mobile/Documents/ChargeGuard-settings.json";
     if (![data writeToFile:path atomically:YES]) { CGShowAlert(self, @"Xuất cài đặt", @"Không ghi được file."); return; }
@@ -294,7 +294,7 @@ static NSArray *CGKnownKeys(void) {
     NSDictionary *p = CGPrefs();
     NSDateFormatter *mf = [NSDateFormatter new];
     mf.dateFormat = @"MM/yyyy";
-    NSMutableString *r = [NSMutableString stringWithFormat:@"BÁO CÁO PIN — %@\nChargeGuard 0.3.0\n\n", [mf stringFromDate:[NSDate date]]];
+    NSMutableString *r = [NSMutableString stringWithFormat:@"BÁO CÁO PIN — %@\nChargeGuard 0.3.1\n\n", [mf stringFromDate:[NSDate date]]];
     [r appendFormat:@"Sức khoẻ pin: %@%% • Chu kỳ hiện tại: %@\n", [s[S_HEALTH] intValue] > 0 ? s[S_HEALTH] : @"?", s[S_CYCLES] ?: @"?"];
     int base = CGI(p, K_STAT_CYCLES0, 0);
     if (base > 0) [r appendFormat:@"Chu kỳ đã thêm trong tháng: %d\n", [s[S_CYCLES] intValue] - base];

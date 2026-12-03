@@ -1359,9 +1359,9 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>0.3.0: daemon chống nóng (nhịp thích ứng, ghi khi thay đổi, tự giảm tải khi máy nóng), đóng băng app nền theo mức Tiết kiệm/Siêu mà vẫn giữ nguyên thông báo cuộc gọi và tin nhắn, miễn đóng băng theo hoạt động, tự học app hay dùng, 5 theme cho app. Các bản trước: giới hạn sạc, sạc xung, lưu kho pin, làm mát khi sạc, tiết kiệm khi tắt màn hình.</string>
+			<string>0.3.1: sửa lỗi mất icon app ngoài màn hình và mất mục Cài đặt (Info.plist của app nay đóng gói đúng vị trí, postinst tự chuẩn hoá quyền đọc). 0.3.0: daemon chống nóng (nhịp thích ứng, ghi khi thay đổi, tự giảm tải khi máy nóng), đóng băng app nền theo mức Tiết kiệm/Siêu mà vẫn giữ nguyên thông báo cuộc gọi và tin nhắn, miễn đóng băng theo hoạt động, tự học app hay dùng, 5 theme cho app. Các bản trước: giới hạn sạc, sạc xung, lưu kho pin, làm mát khi sạc, tiết kiệm khi tắt màn hình.</string>
 			<key>label</key>
-			<string>ChargeGuard 0.3.0</string>
+			<string>ChargeGuard 0.3.1</string>
 		</dict>
 	</array>
 	<key>title</key>

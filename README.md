@@ -1,6 +1,9 @@
-# ChargeGuard 0.3.0
+# ChargeGuard 0.3.1
 
 Giới hạn mức sạc pin, sạc thông minh và tiết kiệm pin khi tắt màn hình cho máy jailbreak iOS 14–18 (rootless là chính, vẫn build kèm rootful và roothide). Cài xong có **cả trang trong Cài đặt lẫn app ngoài màn hình chính** — hai nơi dùng chung một kho cài đặt, chỉnh ở đâu cũng ăn.
+
+## Có gì mới ở 0.3.1
+- **Sửa lỗi mất icon app + mất mục Cài đặt** (chốt từ mổ file .deb thật): Info.plist của app trước đây đặt ở gốc thư mục app nên Theos không chép vào .app — app thiếu Info.plist thì uicache không đăng ký được, đây là nguyên nhân gốc của lỗi icon kéo dài từ 0.2.0 (không phải lỗi uicache như chẩn đoán cũ). Nay Info.plist nằm trong app/Resources/ đúng quy ước Theos (như TweakPacker/SpaceScope). Đồng thời postinst tự chuẩn hoá quyền đọc (a+rX) cho app, bundle Cài đặt và file entry — bản build qua zip từng mang quyền 660 khiến Cài đặt (user mobile) không đọc được.
 
 ## Có gì mới ở 0.3.0
 - **Daemon chống nóng (trả lời trực tiếp việc 0.2.3 làm máy nóng):** bỏ nhịp cố định 15 giây 24/7. Daemon giờ tự đổi nhịp theo tình trạng: đang sạc gần mức giới hạn hoặc gần ngưỡng nhiệt mới quét 15 giây; sạc bình thường 60 giây; chạy pin 5 phút; máy nóng quá ngưỡng bạn đặt (mặc định 42°C) thì tự giảm tải xuống nhịp chậm nhất. File trạng thái chỉ ghi khi có gì thay đổi thật; lịch sử pin lấy mẫu 15 phút thay vì 5 phút. App hiện dòng "Daemon hôm nay (chống nóng): thức X lần • ghi Y lần" để bạn tự kiểm chứng.
@@ -60,7 +63,7 @@ Giới hạn mức sạc pin, sạc thông minh và tiết kiệm pin khi tắt 
 - Đọc tên Wi-Fi và Lịch trong SpringBoard phụ thuộc quyền hệ thống cấp cho tiến trình hệ thống; không đọc được thì tính năng tương ứng nằm yên, có ghi trong log.
 
 ## Build
-Đẩy toàn bộ thư mục lên repo GitHub (giữ thư mục .github), nhớ đặt file workflow vào `.github/workflows/build.yml`. Tab Actions build 3 bản: ChargeGuard-0.3.0-rootful, -rootless, -roothide. **Mỗi lần build lại phải đẩy commit mới** — nút Re-run chỉ chạy lại workflow của commit cũ.
+Đẩy toàn bộ thư mục lên repo GitHub (giữ thư mục .github), nhớ đặt file workflow vào `.github/workflows/build.yml`. Tab Actions build 3 bản: ChargeGuard-0.3.1-rootful, -rootless, -roothide. **Mỗi lần build lại phải đẩy commit mới** — nút Re-run chỉ chạy lại workflow của commit cũ.
 
 ## Dùng
 Cài .deb bằng Sileo, respring. Vào Cài đặt > ChargeGuard hoặc mở app ChargeGuard ngoài màn hình.

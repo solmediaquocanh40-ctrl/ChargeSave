@@ -1,4 +1,4 @@
-// ChargeGuard 0.3.0 - tweak trong SpringBoard: tiết kiệm pin khi tắt màn hình,
+// ChargeGuard 0.3.1 - tweak trong SpringBoard: tiết kiệm pin khi tắt màn hình,
 // thông báo của daemon, hồ sơ sạc theo Wi-Fi, sạc đầy theo Lịch, ghi nhận mất điện,
 // báo động rút sạc, và các biện pháp làm mát phía hệ thống khi sạc nóng.
 // 0.3.0: thêm engine ĐÓNG BĂNG APP NỀN theo mức hồ sơ (Tiết kiệm 10 phút / Siêu
